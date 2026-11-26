@@ -442,6 +442,7 @@ statemachine class W3T_Bot
     public var scenarioFarSince : float; // since when its target has been out of reach
     public var scenarioPos : Vector;     // where it stood when it last moved (stuck checks)
     public var scenarioFrom : Vector;    // ...and a second such place, for a scenario that tracks two
+    public var scenarioHold : Vector;    // ...and a third, which a scenario puts the player back on (ride_stall)
     public var scenarioValue : float;
     public var dialogsAnswered : int;    // system dialogs this bot answered (party_invite checks one was asked)
     public var scenarioName : name;

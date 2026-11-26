@@ -32,7 +32,9 @@ GAME_ARGS = os.environ.get("W3T_GAME_ARGS", "-windowed -width 640 -height 360 -d
 # scenarios where the leader waits for the member to load and join before acting
 LONG_SCENARIOS = ("shared_enemy", "enemy_attacks", "handoff", "reactions", "twin_match", "quest_sync", "dialog_sync",
                   "facts_sync", "puppet_follow", "puppet_walk", "puppet_glide", "enemy_moves", "enemy_summons", "enemy_spells", "real_encounter",
-                  "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "showcase", "attack_view", "member_death", "leader_death", "enemy_crowd", "enemy_sounds", "trade", "encounter_mismatch", "player_effects", "mounted_fight", "party_hud", "follow_travel", "party_invite", "puppet_timeout", "player_menu", "clock_sync", "sign_anim", "sign_cast", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "rider_sync", "gwent_vanilla", "gwent_selftest", "gwent_duel")
+                  "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "showcase", "attack_view", "member_death", "leader_death", "enemy_crowd", "enemy_sounds", "trade", "encounter_mismatch", "player_effects", "mounted_fight", "party_hud", "follow_travel", "party_invite", "puppet_timeout", "player_menu", "clock_sync", "sign_anim", "sign_cast", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "rider_sync", "ride_stall", "gwent_vanilla", "gwent_selftest", "gwent_duel")
+# scenarios whose bots have to act oftener than once a second: their default W3T_TICK (an explicit one wins)
+SCENARIO_TICK = {"ride_stall": "0.25"}
 # scenarios for one game (no co-op): their default --bots
 SINGLE_BOT_SCENARIOS = ("gwent_vanilla", "gwent_selftest")
 
@@ -572,6 +574,9 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
                 env.update(W3T_SCENARIO="session", W3T_SCENARIOS=",".join(session), W3T_CONTROL=control, W3T_DURATION="100000")
             if matrix:
                 env["W3T_MATRIX"] = "1"  # the test mod's matrix-only behaviour (EndCombat)
+            if a.scenario in SCENARIO_TICK and "W3T_TICK" not in os.environ:
+                # ride_stall times silences of under a second: a bot that acts once a second cannot end one
+                env["W3T_TICK"] = SCENARIO_TICK[a.scenario]
             p = subprocess.Popen([EXE] + game_args, cwd=os.path.dirname(EXE), env=env, startupinfo=startup_info(a.window))
             procs.append(p)
             if watch:

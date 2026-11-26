@@ -14,6 +14,7 @@ with an earlier one.
 | `python run_test.py horse_ride` | One bot calls its horse, mounts it and rides, then gets off and walks away; the other checks that its copy sits on Witcher Online's horse for remote riders, that the horse follows, and that it stays in sight where it was left. `W3T_HORSE_PARTY=1`: in a party. |
 | `python run_test.py ride_along` | A passenger climbs onto the rider's horse the way the player menu does, and must still be on it after the rider has ridden away twice. `ride_broken` is the same ride with the attachment broken on purpose, which must re-attach. Both look for somewhere to ride with `W3T_WalkableSpot`, which **puts its origin on the navigation mesh first**: a mounted player teleported about lands a little off it, and from there all sixteen directions fail their line test, which reads exactly like a place with nowhere to ride to. That cost `ride_broken` 331 s and a false failure in every suite session until 11-19. |
 | `python run_test.py rider_sync` | One bot really rides - mounts, spurs to a gallop and rides out and back, with no teleport in it (`W3T_DriveHorseTowards(..., fast)`); the other stands by the way and judges the ride it is shown. It fails the moment the copy is carried faster than its rider's own speed explains (twice it, floor 6 m/s), and needs 40 m of travel before it will pass, so a scenario where nothing moved passes nothing. `W3T_CARRY_REACH` / `W3T_CARRY_SLIDE` set the two numbers the carry is bounded by, for measuring one setting against another. |
+| `python run_test.py ride_stall` | The same ride, with the rider's game going quiet mid-gallop four times, in the two ways a real one does: a hitch (0.8 s, its world keeps moving, so the first word afterwards is a step of all that ground) and a loading screen (1.8 s, its world frozen, so it comes back where it went quiet - the bot teleports itself back before it speaks again). The watcher judges what its copy does in there: it must cover ground rather than stop dead (`stallLed`), its horse must not be set to a gallop while covering none (`stallGait`), a hitch must be ridden out rather than appeared at the end of (`gapsRidden`), and no frame anywhere may be carried faster than the ride explains. `W3T_LEAD=off` turns the lead off, which is the complaint itself. |
 | `python run_test.py social` | One bot chats and makes two emotes (wave, bow); the other checks that the line shows over its copy and each emote plays on it. |
 | `python run_test.py shared_enemy` | Shared enemies ([design](docs/true-coop-design.md)). The second bot joins the first one's party. The first spawns a drowner; the second hits its copy three times. Both must agree on its health, and the copy must die when the first bot kills it. |
 | `python run_test.py enemy_attacks [--monster PATH]` | The leader's drowner attacks the member's ghost: its puppet attacks too and the hits land on the member, after the member's own armor. `W3T_DIRECT_EFFECTS=N` also waits for N effects its attacks apply without a hit (the member is then hit but never killed). |
@@ -183,6 +184,27 @@ put it somewhere else.
   part of a slide before the next frame cancels it and asks again, so a slide given 0.4 s to cover one frame's
   worth of ground delivered about a fifth of it, and the copy fell 25 m behind a galloping rider. The slide is
   given the frame it was bounded for (`carryDuration`), and the two together are what work.
+- **A quiet game froze its rider's copy.** While the other game is loading, or hitching - which a gallop across
+  Velen does often - it sends nothing, and its copy here stood at the last position it was told while its horse
+  ran a full gallop on the spot, then made the ground up when the words came back. That is what was watched and
+  reported as a freeze. A copy is now led by the travel its own game last reported (`aimAhead`): a steady lead
+  of half the smoothed gap between words plus half the measured round trip, as the shared monsters are led, and
+  on top of that the seconds nobody has spoken for, which grow at the player's own pace and ease to a halt
+  within `leadStall` (0.3 s of travel, 6 m at most). The gait follows what the copy is really covering, so a
+  horse with the lead spent stands instead of galloping on the spot, and the lead is given up by travelling
+  slower than the player rather than by being pulled back over ground it has crossed. The staleness counts only
+  beyond two words of silence, so ordinary jitter adds no lead and the aim does not jitter with the gaps. `WO`
+  prints `quiet=<silences>/<m covered in them>/<gait on the spot> lead=<furthest m>`; `ride_stall` is the
+  scenario, and `W3T_LEAD=off` puts the old behaviour back to measure one against the other.
+- **A hitch was answered like a fast travel.** A game that hitches rather than loads keeps moving while it is
+  quiet, so the first word afterwards is a step of everything it covered in there - half a second of gallop is
+  already past the 4.5 m that marks a game putting its player somewhere else, and the copy was made to appear
+  further along for what was only a gap in the talking. Such a step is the player's own travel and says so: it
+  goes the way that player was already going (`VecDot` over 0.8 with the smoothed `toldVel`), no faster than it
+  was going, and no further than about a second of it (8 m). Those are ridden out instead (`gapsRidden`); a
+  fast travel, a quest or a lift still appears, because its step is hundreds of metres or lands in a single
+  word at a speed no horse makes. A copy's horse now counts its own put-backs as the character on foot does,
+  so a teleport of one shows up as `putBack=` in any log instead of only in the carry figures.
 - **The allowance has to follow the ride, not the instant.** A horse reined in drops from a gallop to a trot
   between one frame and the next while its copy still has the gallop's ground to make up, so what counts as its
   own speed falls off no faster than a horse pulls up (6 m/s per second).

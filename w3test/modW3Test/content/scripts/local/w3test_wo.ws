@@ -257,6 +257,19 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
         return W3T_RiderSyncWatcher(bot, players[0]);
     }
 
+    if(scenario == "ride_stall")
+    {
+        if(players.Size() < 1)
+        {
+            return false;
+        }
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_RideStallRider(bot, client.getCoopEnemies());
+        }
+        return W3T_RideStallWatcher(bot, players[0]);
+    }
+
     if(scenario == "shared_enemy")
     {
         if(W3T_GetEnv("W3T_ROLE") == "mover")
@@ -1112,7 +1125,7 @@ function W3T_HorseRider(bot : W3T_Bot) : bool
 // rider_sync, the rider: gets on its horse and rides, out to a spot some way off and back to where it
 // started, over and over, for as long as the scenario runs. No teleport anywhere in it - this is the one
 // scenario in which the horse crosses the ground the way a player's does, which is what the watcher judges.
-function W3T_RiderSyncRider(bot : W3T_Bot) : bool
+function W3T_RiderSyncRider(bot : W3T_Bot, optional keepRiding : bool) : bool
 {
     var horse : CNewNPC;
     var here, aim : Vector;
@@ -1149,7 +1162,7 @@ function W3T_RiderSyncRider(bot : W3T_Bot) : bool
     // Enough ridden: get off and stand still, back where it set out. A scenario that leaves its leader
     // galloping forty metres away and still mounted hands the next one a fight it cannot reach - kill_loot
     // spent its whole duration swinging at nothing after this one.
-    if(bot.scenarioFlag && bot.scenarioCount >= 4)
+    if(bot.scenarioFlag && bot.scenarioCount >= 4 && !keepRiding)
     {
         if(VecDistance2D(here, bot.scenarioPos) > 3.0 && bot.scenarioPos.W != 0)
         {
@@ -1335,6 +1348,170 @@ function W3T_RiderSyncWatcher(bot : W3T_Bot, peer : r_RemotePlayer) : bool
         return false;
     }
     return bot.scenarioValue >= 40.0;
+}
+
+// ride_stall, the rider: rides as rider_sync's rider does, and now and then its game stops speaking for as long
+// as a loading screen or a hitch keeps it from speaking. Nothing of the ride itself stops - a frozen world is
+// told of by silence alone, and silence is all the watching game ever has to go on.
+function W3T_RideStallRider(bot : W3T_Bot, coop : r_CoopEnemies) : bool
+{
+    var horse : CNewNPC;
+    var quiet : float;
+    var done : bool;
+
+    done = bot.scenarioPhase >= 4;
+
+    // the riding is rider_sync's; the silences are this one's, and the ride must outlast them
+    W3T_RiderSyncRider(bot, !done);
+
+    if(bot.scenarioValue == 0)
+    {
+        bot.scenarioValue = bot.ElapsedS();   // the watcher takes its vantage before anything goes quiet
+    }
+
+    if(bot.scenarioUntil > 0)
+    {
+        if(bot.ElapsedS() < bot.scenarioUntil)
+        {
+            return false;
+        }
+        // Back where the silence began, before a word of it is spoken. A loading screen freezes the world it
+        // interrupts: the rider is where it was when the words stopped, not where it would have ridden to. Left
+        // out, the first word after a silence is a position nineteen metres on, which this mod rightly takes
+        // for a game putting its player somewhere else and answers with a teleport - a fast travel's answer to
+        // what is only a gap in the talking.
+        horse = thePlayer.GetHorseCurrentlyMounted();
+        if(horse && bot.scenarioHold.W != 0)
+        {
+            horse.Teleport(bot.scenarioHold);
+            thePlayer.Teleport(bot.scenarioHold);
+            W3T_Log("STALL frozen world: back onto " + W3T_VecStr(bot.scenarioHold) + " from "
+                + W3T_VecStr(thePlayer.GetWorldPosition()));
+        }
+        coop.muteMove = false;
+        coop.muteHz = false;
+        coop.muteHost = false;
+        bot.scenarioUntil = 0;
+        bot.scenarioValue = bot.ElapsedS();
+        bot.scenarioPhase += 1;
+        W3T_Log("STALL speaking again at " + W3T_VecStr(thePlayer.GetWorldPosition()) + ", "
+            + bot.scenarioPhase + " silences in");
+        return bot.scenarioPhase >= 4;
+    }
+
+    if(done || bot.ElapsedS() - bot.scenarioValue < 2.5 || !thePlayer.IsUsingHorse())
+    {
+        return done;
+    }
+    // Only from a gallop. A lead is the travel that game last reported, so a silence that starts at a
+    // standstill has nothing to carry on and nothing to measure either way.
+    horse = thePlayer.GetHorseCurrentlyMounted();
+    if(!horse || VecLength2D(horse.GetMovingAgentComponent().GetVelocity()) < 6.0)
+    {
+        return false;
+    }
+    // Two silences of each kind, by turns. A hitch: the world it interrupts keeps moving, so the first word
+    // afterwards is a step of all the ground that was covered in the quiet - which is the one that used to be
+    // answered with a teleport. A loading screen: the world is frozen, so it comes back where it went quiet,
+    // and the copy has only the silence to get through.
+    quiet = 0.8;
+    bot.scenarioHold.W = 0;
+    if(bot.scenarioPhase % 2 == 1)
+    {
+        quiet = 1.8;
+        bot.scenarioHold = thePlayer.GetWorldPosition();
+        bot.scenarioHold.W = 1;
+    }
+    coop.muteMove = true;
+    coop.muteHz = true;
+    coop.muteHost = true;
+    bot.scenarioUntil = bot.ElapsedS() + quiet;
+    W3T_Log("STALL quiet for " + FloatToStringPrec(quiet, 1) + " s from "
+        + W3T_VecStr(thePlayer.GetWorldPosition()) + " at "
+        + FloatToStringPrec(VecLength2D(horse.GetMovingAgentComponent().GetVelocity()), 1)
+        + " m/s, frozen " + (bot.scenarioHold.W != 0));
+    return false;
+}
+
+// ride_stall, the watcher: the other game goes quiet mid-gallop, as a loading screen or a hitch makes it. Its
+// copy here must not stop dead and then make the ground up - which is what a friend watched and called a
+// freeze - nor keep galloping on the spot for as long as the silence lasts. It carries the rider's own travel
+// on for a fraction of a second (aimAhead), eases to a halt, and stands there until there is word again.
+// W3T_LEAD=off puts the complaint itself back, for measuring one against the other.
+function W3T_RideStallWatcher(bot : W3T_Bot, peer : r_RemotePlayer) : bool
+{
+    var spot : Vector;
+    var rot : EulerAngles;
+
+    // Judged once. What follows the verdict is the rider getting off and going home, and the few metres its
+    // horse is tidied by there belong to the dismount, not to any silence.
+    if(bot.scenarioCount == 9)
+    {
+        return true;
+    }
+    if(!peer.ghost || !peer.isMounted || !peer.horse)
+    {
+        return false;
+    }
+    // one vantage, taken once: a watcher that keeps jumping about makes the copy spawn again, and a copy that
+    // has just appeared has no stride to measure
+    if(!bot.scenarioFlag)
+    {
+        if(theGame.GetWorld().NavigationFindSafeSpot(peer.pos + VecFromHeading(peer.heading + 90) * 14.0, 0.5, 4.0, spot))
+        {
+            rot.Yaw = VecHeading(peer.pos - spot);
+            thePlayer.TeleportWithRotation(spot, rot);
+        }
+        bot.scenarioFlag = true;
+        bot.scenarioTime = bot.ElapsedS();
+        return false;
+    }
+    // the copy settles where it belongs first: the attaching and the streaming are not the ride
+    if(bot.ElapsedS() - bot.scenarioTime < 3.0)
+    {
+        return false;
+    }
+    if(!bot.scenarioFlag2)
+    {
+        bot.scenarioFlag2 = true;
+        if(W3T_GetEnv("W3T_LEAD") == "off")
+        {
+            peer.leadEnabled = false;
+        }
+        peer.clearCarry();
+        W3T_Log("STALL watching from " + W3T_VecStr(thePlayer.GetWorldPosition()) + ", lead " + peer.leadEnabled);
+        return false;
+    }
+
+    W3T_Log("STALL silences=" + peer.stalls + " led " + FloatToStringPrec(peer.stallLed, 2)
+        + " m while quiet, gait on the spot " + FloatToStringPrec(peer.stallGait, 1)
+        + ", furthest lead " + FloatToStringPrec(peer.glideFar, 2) + " m, making "
+        + FloatToStringPrec(peer.glideRun, 2) + " of its speed, behind by "
+        + FloatToStringPrec(VecDistance2D(peer.horse.GetWorldPosition(), peer.pos), 2)
+        + " m, rides ridden out " + peer.gapsRidden
+        + ", jumps " + peer.carryJumps + ", put back " + peer.putBacks);
+
+    if(peer.carryJumps > 0)
+    {
+        W3T_FailScenario("the copy of a rider was carried faster than its ride explains " + peer.carryJumps
+            + " times across the silences: up to " + FloatToStringPrec(peer.carryRun, 1)
+            + " m/s over a quarter second, " + FloatToStringPrec(peer.carryFar, 2) + " m in one frame");
+        return false;
+    }
+    if(peer.stallGait > 2.5)
+    {
+        W3T_FailScenario("the copy's horse was set to gait " + FloatToStringPrec(peer.stallGait, 1)
+            + " while it covered no ground at all, its game being quiet: a gallop on the spot");
+        return false;
+    }
+    // Two silences got through with ground covered rather than a dead stop, and at least one of the hitches
+    // ridden out instead of appeared at the end of.
+    if(peer.stalls >= 2 && peer.stallLed >= 2.0 && peer.gapsRidden >= 1)
+    {
+        bot.scenarioCount = 9;
+        return true;
+    }
+    return false;
 }
 
 // a horse of the kind the player rides, standing where it is put (the film's loose horse)
@@ -7709,6 +7886,12 @@ function W3T_ReportExtra(bot : W3T_Bot)
             + FloatToStringPrec(players[i].carryFar, 2) + " jumps=" + players[i].carryJumps
             + " animated=" + FloatToStringPrec(players[i].carryAnimStep, 1)
             + " putBack=" + players[i].putBacks + "/" + players[i].toldFollows;
+        // and how it fares when that game stops speaking: the silences, the ground the copy covered in them,
+        // and the hardest its horse was set to run while covering none of it (ride_stall)
+        line += " quiet=" + players[i].stalls + "/" + FloatToStringPrec(players[i].stallLed, 1)
+            + "/" + FloatToStringPrec(players[i].stallGait, 1)
+            + " lead=" + FloatToStringPrec(players[i].glideFar, 2)
+            + " ridden=" + players[i].gapsRidden;
         line += "]";
     }
     W3T_Log(line);
