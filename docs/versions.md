@@ -1,6 +1,6 @@
 # What each version added
 
-The current release is **v0.7.0**; see
+The current release is **v0.7.1**; see
 [Releases](https://github.com/Emillock/witcher3-coop/releases) for the packages themselves.
 
 This file is the working history and carries whatever is merged but not released yet, under "Not released
@@ -9,11 +9,66 @@ published, and that file changes at no other time.
 
 ## Not released yet
 
+Nothing yet.
+
+## New in v0.7.1
+
+Your friend's horse keeps riding while their game loads. A game on a loading screen - or hitching, which a
+gallop across Velen does often - sends nothing at all, while its own client keeps the session alive by resending
+the last position it had. So nothing times out and nothing is torn down: their character here stood exactly
+where it had last been placed, with its horse still running the full gallop that game last reported, and then
+made the ground up when the words came back. A copy now carries on with the travel their game last reported -
+the steady lead the shared monsters already get, plus the seconds nobody has spoken for, growing at that
+player's own pace and easing to a halt within about a third of a second of travel. The gait follows what the
+copy really covers, so a horse with the lead spent stands instead of pedalling, and the lead is given up by
+travelling slower than the player rather than by being pulled back over ground it has crossed. Measured on a
+rider whose game went quiet four times mid-gallop: 1.2 m of ground covered in the silences before, 6.8 m after,
+and a horse set to a gallop on the spot before against a walk at most after.
+
+And their horse no longer appears further along after a stutter. A game that hitches rather than loads keeps
+moving while it is quiet, so its first word afterwards is a step of everything it covered in there - and half a
+second of gallop is already further than the mark for "their game has put them somewhere else", which is
+answered with a teleport. Such a step says plainly that it is the rider's own travel: it goes the way they were
+already going, no faster than they were going, and no further than about a second of it. Those are ridden out
+now. In the same measurement: a 7.03 m appearance before, none after, and the longest single frame down to
+0.53 m. A fast travel, a quest or anything else that really puts a player elsewhere still appears, as it must.
+
+A rider's copy rides the ground between. Their character was slid to the last position heard in one movement
+adjustment of 0.4 s, re-issued every frame, and the engine lands only part of such a slide before the next frame
+cancels it and asks again - so a gap of a metre or two, which is all that jitter or one lost packet costs, came
+out as a single frame of several metres. Over an imitated 150 ms link with 5% loss a galloping rider's copy was
+carried 0.53 m in 23 ms, 22.8 m/s, while the horse itself was doing 6.4 and the position this world had been
+told had not moved at all. A copy goes no further in one frame than its own riding would carry it, and the slide
+is given the frame it was bounded for - bounding the aim alone made it creep 25 m behind instead. Measured on
+the same ride: 1.57 m behind before and 0.56 m after, the longest frame 0.53 m against 0.45 m, and no
+appearances at all.
+
+A friend who fast-travels is where they went at once. Their character used to stand still for a second and then
+snap there: the second is a timer meant for a copy that cannot slide out of the water under a pier, and a player
+who has travelled is not stuck. 366 carries of that shape were counted in a single test run. Which way a player
+is walking is read from the positions their game sends now, too, rather than from how far their character here
+had fallen behind - that lag used to stand in for the travel, and with the copy keeping up there is sometimes
+none of it to read, so a character was seen sliding about with no walk on it.
+
+A monster that dies next to your friend falls over on your screen as well. A copy's death animation is played by
+the plain animation task, which this mod refuses on a shared monster so the mirroring can drive the body, and
+the refusal outlived the monster: the copy dropped its loot and then stood there while the leader's own monster
+lay on the ground. Copies also cover their ground now - a gap of up to 12 m used to be slid in one adjustment,
+and a monster that leaps on the leader was read here as enormous speed, which licensed its copy to travel that
+fast.
+
 A monster your friend charms with Axii is your ally too. The charm travels with it, so your copy of it is
 charmed as well; it stays shared while the charm lasts, where it used to drop out of your world and come for you
 again with its own mind back; and it cannot hurt anyone in the party any more. That last one was the worst of
 it: the game lets an attack catch a charmed fighter's friends, so your friend's new ally was landing hits on you
 - twenty attempts in twenty-one seconds, in the run that measured it.
+
+Hosting and sharing, six contributions from localzet (WitcherOnline #2-#7): a player's session is no longer
+removed on a timeout it has just beaten; co-op broadcasts keep their order against immediate updates; a monster
+snapshot or a loot list that arrives out of order within a leader's session is ignored rather than replayed; hit
+packets from a member session that has already retired are dropped; and the server's session registry is no
+longer held locked while a datagram is being forwarded, so one player's slow send cannot hold up everyone
+else's. Each came with a test of its own.
 
 ## New in v0.7.0
 
