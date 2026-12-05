@@ -670,7 +670,18 @@ and objective state; a third bot joining late gets the same snapshot hash.
     `GetEntryByTag` does not find an objective that is still inactive in this game.
   - Tags can contain spaces; the client restores `*` to spaces in co-op fields.
 - **Other quest progress in co-op.** Shared monsters die in both worlds, so their death facts are written in
-  both. Witcher Online's party already syncs dialogue choices.
+  both. Witcher Online's party already syncs dialogue choices. What a quest *pays* is shared too, since
+  2026-12-05 (below): mirroring an entry's state never ran the graph that would have paid for it.
+- **Main and optional alike.** Nothing here reads a quest's type: `GetActivatedOfType('CJournalQuest')` and
+  the walk through each quest's phases cover main quests, side quests, contracts and hunts the same way
+  (`BuildJournalIndex` contains no call to `GetType()`). That was an argument from the code until 2026-12-05;
+  `quest_side` now plays one instead. It makes the leader find an active quest whose `GetType()` is Side,
+  MonsterHunt (a contract) or TreasureHunt - never Story or Chapter - and do the four things a playthrough
+  does to it: focus it, start an objective, finish that objective, take the reward. The member joined 10 s in
+  and had all four 0.93 s after the leader finished: the same Side quest focused ("CG: Innkeepers" on the test
+  save), its objective at `JS_Success` rather than merely started, and the 90 crowns. It fails outright if the
+  save has no optional quest to offer, naming the kinds it did find, so it cannot pass by testing a main quest
+  quietly.
 - **Save policy.** Mirrored journal states are applied to the member's world and kept if the member saves. The
   member's quest graph may later move the same entries itself; only forward changes are mirrored, so nothing is
   ever undone.
@@ -711,6 +722,166 @@ Test `dialog_sync` (the bots drive the HUD dialogue module directly, inside a sc
 the leader tracks two quests in turn, skips twice, and picks choice B; the member reaches the same choices 6 s
 later. PASS: both tracking switches followed, both skips replayed, and the pick was applied 2 s after the member
 reached the choices.
+
+## Shared quest rewards (2026-12-05)
+
+A member's journal was moved forward by the leader's, but `ActivateEntry` only writes the entry's state: the
+quest graph that would have paid for it never ran there. So a member followed a quest to "Succeeded" and was
+paid nothing at all - no experience, no crowns, none of the items. Nothing in the mod touched rewards.
+
+- **Where they all pass.** `CR4Game.OnGiveReward(target, rewardName, rewrd)` is the one place every reward in
+  the game is handed over, whichever quest, scene or discovered place pays it, so that is what is wrapped. The
+  leader records the name and sends it; a member calls `theGame.GiveReward(name, thePlayer)` for it.
+- **The name, not the amount.** `OnGiveReward` gets the reward's raw definition and scales it there: by the
+  level difference, the difficulty and whether this is a second playthrough. Sending the *name* lets each game
+  work the reward out for itself, so a member ten levels below its leader earns what its own level earns, with
+  its own crown multipliers and its own items - rather than a copy of the leader's figures.
+- **What the leader haggled it to travels with it.** Picking "I want more coin" does not change the reward, it
+  sets a multiplier on the player (`SetRewardMultiplier`, from `hudModuleDialog.ws`), which the reward handler
+  reads and then takes off again. That dialogue was not the member's, so without carrying the figure a member
+  is paid the plain sum for a quest its friend talked the price up on. The leader reads the multiplier before
+  the game's own handler can clear it and sends it with the reward (and whether it is on the crowns or on the
+  items); a member sets it on itself only when it is not 1.0, and the game's handler clears it as usual.
+- **Only to a player.** The same event pays rewards into chests (`mq1011_2_chest`, `mq2008_reward_in_chest`).
+  Those are skipped: each world has its own chest, and the member's would not be the one that was opened.
+- **Only from after it joined.** A member baselines on the leader's reward counter the first time it hears one,
+  and again whenever the leader restarts or the party changes - so leaving and rejoining does not pay it for
+  what the leader finished while it was away. Replaying the rewards of an hour it was not there for would pay
+  it for someone else's journey. The exposure is the one second between joining and the first journal list: a
+  reward paid in that second is not shared.
+- **Never twice.** Both players working through the same quest at their own pace both finish it, and each game
+  pays its own player. A reward this game has handed its own player within the last ten minutes is not paid
+  again from the leader's list (counted as `rewardsOwn`). Ten minutes is long enough for two players finishing
+  the same quest apart, short enough that a reward which can be earned again - a horse race - still pays. A
+  member that reaches the same quest point in its own world much later can still be paid a second time; the
+  model is forward-only everywhere, and paying twice is better than withholding what a player earned.
+- **On the wire.** No new channel: the rewards ride with the journal list on `jr`, as `rewardSeq rewardCount
+  {seq name}` after the entry list, and the leader forces the next list out at once rather than waiting its
+  second. The last 8 are resent with every list, so a lost packet costs nothing and the sequence numbers stop
+  a resend from paying twice. (14 of the server's 16 co-op channels are in use; this needed none.)
+- **Only the leader pays out.** As with the journal and the facts, this goes leader to member. A member's own
+  quest completions are not sent back: its leader is playing the world, and its own graph has already paid it.
+
+Test `quest_reward` (2026-12-05, 2 clients): three rewards from the game's own `rewards.xml`, all level 0 so
+no level scales them, and only the middle one pays crowns, which is what makes the member's crowns say exactly
+which rewards reached it. `mq1041_1_pro_soldier_ending` before the member joined, `hr204_regular_reward` while
+it was in the party, `mq3009_saving_reward` paid by the member itself first and by the leader six seconds
+later. The leader also haggles the shared one to double before taking it, as a dialogue choice does, so its 90
+crowns become 180 on both sides - which is the figure that says the multiplier crossed with it. PASS: the
+member ended with **xp +100, crowns +180, the saddle +1, the pre-join schematic +0 and its own rune +1** -
+`applied=1 own=1 haggled=1`. The shared reward reached it **0.76 s** after the leader was paid (0.55 s in
+an earlier run without the haggling), which is the journal list's own second.
+
+### Quest progress did not reach a member standing apart (2026-12-05)
+
+Building the above turned up a gap older than it. The journal, the facts and now the rewards are all stamped
+with the leader's **epoch** - which run of its game is speaking - and every handler refuses a message whose
+epoch does not match. That epoch was learned in one place only: `OnSnapshot`, the enemy snapshot, *after* its
+own check that the leader is in this area and within the 60 m the worlds share monsters within. A member that
+had never been inside that range while in the party therefore had `leaderEpoch == 0` and dropped every journal
+list, every fact page and every reward - and a member whose leader reloaded while the two were apart lost all
+of it until they stood together again. Nothing in the suite caught it because the bots start on the same spot.
+
+Monsters are the part that needs the two players close; a quest is not. The epoch is now taken before that
+check and the check still guards the monsters below it.
+
+Test `quest_far` (2026-12-05, 2 clients): the member teleports 120 m away **before** joining and stays there,
+so its game never learns the leader's run from close quarters, and the leader is then paid a reward and sets
+a quest fact - the facts channel carries the same epoch, so it is measured rather than assumed. Measured on
+one build: with the old order the member sat at `applied=0 crowns +0` for the remaining 4.5 minutes of the
+run; with the new one it was paid **crowns +90, the item and the fact 0.61 s** after the leader, at 120.7 m.
+The test fails outright if the member is within 70 m, so it cannot pass by standing too close.
+
+### The compile check that let it through
+
+The first three runs of this were wasted on a harness fault worth writing down. On a script fault the game can
+compile the mods, **disable them** (`Enabled=false` for each in the sandbox's `mods.settings`), write no error
+report, and exit as though all were well - so `compile.sh` said "no compile errors", and the runs after it sat
+at the startup movies for seven minutes with no bot and nothing saying why. The game never shows the
+"Compilation Errors" window that `w3run.py` watches for. `sandbox.py`'s `mods_refused()` reads those lines
+back; `compile.sh` now fails on them and `run_test.py` names them per bot. (The fault itself was in a throwaway
+patch script, which applied only the first replacement in each file and wrote the rest of its own markers into the source.)
+
+## Two games doing the same thing, and watching a friend's cutscene (2026-12-05)
+
+Following a friend into a cutscene was built in November and left **off** by default, with a one-line reason:
+the member plays the leader's scene against its own save, so whatever that scene sets gets set twice. That was
+never measured, only feared. `scene_safe` measures it, and the fear was right - it just was not really about
+cutscenes.
+
+The member in that test does the same quest step its leader has just done, a second behind, while watching the
+leader's cutscene. On the build before this change it came out with **a fact holding 10 where both games held
+5**, and with the leader's reward paid on top of the one its own game had paid. Nothing about that needs a
+cutscene: two players reaching the same step within a second or two of each other is an ordinary afternoon of
+co-op. The cutscene only makes it certain, because a followed scene pays out on both sides at once. So the
+option was hiding a fault in the sharing itself.
+
+Two things were missing, one on each side of the ordering.
+
+- **A reward this game pays for itself, moments after its leader's copy arrived.** `GaveRewardItself` already
+  covered the other order: this game got there first, so the leader's copy is dropped (`rewardsOwn`). The
+  reverse had nothing, and crowns and items cannot be taken back out of a pack once they are in it - so it has
+  to be refused rather than undone. The `OnGiveReward` wrap now asks `SkipOwnReward` first and returns without
+  calling `wrappedMethod` at all when the leader's copy of that same reward was paid here inside the same
+  ten-minute same-step window the other direction already used (`rewardsRefused`, `SameStepWindow`); it clears
+  the reward multiplier itself, since the handler that would have done that is not going to run. The cutscene
+  case that found this lands a second or two apart, but a member normally trails its leader through a quest by
+  minutes, so a window cut to fit the cutscene would have left the ordinary case paying twice - and two
+  different answers to the same question would make the outcome depend on nothing but which game got there
+  first.
+- **A fact both games raised.** "Forward only" looked safe: a fact goes up to the leader's sum and never down.
+  It is not, because the two **add up**. The member's own 5 on top of the 5 mirrored from its leader is 10, and
+  neither game has done ten of anything. So the mod now keeps, per fact, how much of the sum here came from the
+  leader rather than from this game's own play (`factShareIds`/`factShareVals`, 64 of them). What it aims at is
+  `max(the leader's sum, this game's own)` - the further along of the two, which is what mirroring progress
+  means - and it gets there by adding the difference as before when the total is short, or by `FactsSet` when
+  the total has overshot (`factsCorrected`). `FactsSet` is a remove and an add, so a fact's separate entries and
+  their timestamps go with it, which is why that branch is only reached when the sum is actually wrong.
+  The share is dropped whenever the leader's run changes or the party does, so a leader reloading an earlier
+  save can never pull a member back to it: with no share recorded, every unit counts as the member's own.
+
+With both in place the option is **on** by default. `scene_safe` forces the hard order rather than leaving it
+to the join timing - the member waits until the leader's fact and the leader's reward are both in its own game
+and only then does the same step itself - so each run puts both fixes on the line.
+
+### Where a mod option's default actually lives
+
+Setting the option to `true` in `modWitcherOnline.xml`'s preset changed nothing, and the test caught it: it
+reads `FollowCutscenesOn()` in a fresh game before forcing it on, and failed with `the option's own default in
+a fresh game: false`. The sandbox stored no value for it either, so nothing was overriding anything.
+
+`bin\config\r4game\user_config_matrix\pc\*.xml` declares the **options panel**: which vars a group shows, how
+each is drawn, and what the group's *presets* set when a player picks one. A preset is not a default. The
+default an option reads before anyone has touched it comes from `bin\config\base\*.ini`, which is where
+vanilla keeps `AutomaticFinishersEnabled=true` and the rest - and `bin\config\config_description.xml` lists
+`base\` as a **folder**, not a file list, so the game loads every ini in it and a mod can add its own. Hence
+`witcher/bin/config/base/modWitcherOnline.ini`:
+
+```
+[MPGhosts_Main]
+MPGhosts_FollowCutscenes=true
+```
+
+The section is the group id the scripts pass to `GetVarValue`. `deploy.py` already ships the whole
+`witcher/bin/config` tree, so nothing else had to change. Worth knowing because the failure is silent: every
+other option in that group happens to default off, so the preset and the real default agreed and nobody had
+ever had reason to find out which one was being read.
+
+Measured on one build (2026-12-05, 2 clients). The member waits until the leader's reward and the leader's
+fact are both in its own game, then does the same step itself:
+
+| | before | after |
+|---|---|---|
+| the fact both games raised | **10**, and it stayed 10 | **10 for 1.03 s**, then 5 |
+| what the member was paid | the leader's 90 crowns **and its own 90** | 90, once (`refused=1` in the same instant) |
+| the leader's other fact, which the member never had | 3 | 3 |
+
+The two are not fixed the same way on purpose. Crowns and items are refused as they are handed over, so the
+pack never holds the second copy at all - there is no putting that right afterwards. A fact can be put right,
+and is, on the leader's next page about a second later. Nothing a player sees doubles; a quest condition read
+inside that second would read high, which is the honest remaining cost and is written here rather than
+papered over.
+
 
 ## Many monsters at once (2026-10-28)
 
@@ -1095,8 +1266,24 @@ that same quest (learning which one from the sync itself), and the report must f
 ## What "the same world" would really take
 
 Making a member's world equal to the leader's means their quest state, not their journal: quest phases live in the
-quest system, which scripts cannot set. The only honest way is for the member to play the leader's save, which is
-a file transfer, and the pieces of that are now measured:
+quest system, which scripts cannot set. That is worth stating as evidence rather than as a claim, because it is
+the one part of a shared playthrough that no amount of work in this mod can reach (checked against the game's own
+scripts, 2026-12-05):
+
+- `CQuestGraphBlock` (`game/quests/blocks/questBlock.ws`) is an **empty** import stub. Scripts can supply the
+  graph with *conditions* and *functions* it calls (`game/quests/conditions/`, `game/quests/functions/`); there is
+  no exported way to enter a block, leave one, or ask which one is running.
+- `CJournalManager` exports exactly one function that writes anything: `ActivateEntry`. Everything else is a
+  getter. So a phase's *journal entry* can be activated - and is, because mirroring an objective with
+  `activateParents` activates the phase above it - but that is the journal's display state, not the graph's
+  position.
+- `CJournalQuestPhase` has no setter of any kind.
+
+What *does* move a member's own graph is facts, and those are synced: W3 quest graphs gate most of their
+transitions on fact conditions, so a member working through the same quest advances for its own reasons as the
+leader's facts arrive. The gap that remains is a quest whose next step waits on something other than a fact.
+The only honest way to close it is for the member to play the leader's save, which is a file transfer, and the
+pieces of that are now measured:
 
 - a save is about 1.5 MB (`AutoSave_*.sav` in the test saves), so base64 over the wire is roughly 2 MB;
 - the transport is UDP datagrams relayed by the server (`DatagramSocket`, 64 KB buffer), where co-op channel

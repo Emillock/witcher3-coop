@@ -29,6 +29,14 @@ echo "$deploy_out" | tail -1
 run_out=$(WO_USERNAME=CompileBot WO_SERVER_IP=127.0.0.1 WO_SERVER_PORT=41999 python w3run.py --timeout 240 --tag "$tag" --errors "$WORK\\compile\\$tag.txt" --show 0 --sandbox "$WORK\\sandbox-compile" -- -verifyscriptsandexit 2>&1)
 echo "$run_out" | grep -E "ERRORS|exited|killed"
 f="$(cygpath -u "$WORK")/compile/$tag.txt"
+# The game can compile the mods, decide not to load them and carry on: it writes Enabled=false for each and
+# exits as if all were well, which used to read here as a pass and left every later run bot-less and silent.
+refused=$(python -c "import sandbox, sys; print(','.join(sandbox.mods_refused(sys.argv[1])))" "$WORK\sandbox-compile")
+if [ -n "$refused" ]; then
+  echo "MODS REFUSED ($refused): the game would not load them and ran on without them - not a pass"
+  [ -f "$f" ] && grep "^Error" "$f" | sed -E 's/\(([0-9]+)\)/:\1/' | head -${SHOW:-60}
+  exit 1
+fi
 if [ -f "$f" ]; then
   echo "errors: $(grep -c '^Error' "$f")  warnings: $(grep -c '^Warning' "$f")"
   grep "^Error" "$f" | sed -E 's/\(([0-9]+)\)/:\1/' | head -${SHOW:-60}

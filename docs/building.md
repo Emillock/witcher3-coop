@@ -78,4 +78,5 @@ start saying whether the mod's own ids and keys decode.
 | `run_test.py`, `w3run.py`, `sandbox.py`, `preset_expand.py`, `deploy.py`, `compile.sh` | Harness |
 | `scene_inputs.py` | Reads every `.w2scene` out of the game's bundles and writes `<root>\work\scene_inputs.txt`, the path-to-inputs table a member needs to play the cutscene its leader is watching. `compile.sh` installs it when it is there, `build_package.py` builds it when it is not, and `tests/test_scene_inputs.py` checks it against two of the game's own scenes. |
 | `ws_*_check.py`, `wnb_static_check.py`, `port_edits/`, `exe_strings.py`, `pe_imports.py` | Static checks and scripted edits used during the port |
+| `bundle_extract.py <bundle> [<part of a path>]` | Lists a POTATO70 bundle's files, or writes one of them out, which is how the gameplay XMLs are read: `bundle_extract.py content\content0\bundles\xml.bundle gameplay/rewards/rewards.xml` gives the 622 reward definitions `quest_reward` picks its test rewards from (a `level="0"` one, so no level scales its experience). |
 | `docs/` | Design notes |

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -20,7 +21,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import session_matrix as sm  # noqa: E402
 from config import GAME, USER_W3_DOCS, WO, WORK  # noqa: E402
-from sandbox import make_sandbox  # noqa: E402
+from sandbox import make_sandbox, mods_refused  # noqa: E402
 from w3run import (BITMAPINFOHEADER, EXE, FocusWatch, arrange, capture_window, game_window, gdi32,  # noqa: E402
                    startup_info, user32, windows_of, wt)
 
@@ -31,7 +32,7 @@ GAME_ARGS = os.environ.get("W3T_GAME_ARGS", "-windowed -width 640 -height 360 -d
 
 # scenarios where the leader waits for the member to load and join before acting
 LONG_SCENARIOS = ("shared_enemy", "enemy_attacks", "handoff", "reactions", "twin_match", "quest_sync", "dialog_sync",
-                  "facts_sync", "puppet_follow", "puppet_walk", "puppet_glide", "enemy_moves", "enemy_summons", "enemy_spells", "real_encounter",
+                  "facts_sync", "quest_reward", "quest_far", "quest_side", "scene_safe", "puppet_follow", "puppet_walk", "puppet_glide", "enemy_moves", "enemy_summons", "enemy_spells", "real_encounter",
                   "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "showcase", "attack_view", "member_death", "leader_death", "enemy_crowd", "enemy_sounds", "trade", "encounter_mismatch", "player_effects", "mounted_fight", "party_hud", "follow_travel", "party_invite", "puppet_timeout", "player_menu", "clock_sync", "sign_anim", "sign_cast", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "rider_sync", "ride_stall", "gwent_vanilla", "gwent_selftest", "gwent_duel")
 # scenarios whose bots have to act oftener than once a second: their default W3T_TICK (an explicit one wins)
 SCENARIO_TICK = {"ride_stall": "0.25"}
@@ -505,16 +506,47 @@ class MatrixRun:
         return ok, why
 
 
+def udp_port_free(port: int) -> bool:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind(("", port))
+        return True
+    except OSError:
+        return False
+
+
+def pick_udp_port(port: int, timeout: float = 20.0) -> int:
+    """The port the local server should take. A previous run's server can still hold the one asked for, and
+    binding over it does not fail quietly: the new server dies at startup and the scenario runs to its timeout
+    with no server at all, which reads as the mod losing every message. So wait for it, then move on in steps of
+    1000 - far enough to clear the +100 relay ports - rather than run blind."""
+    end = time.time() + timeout
+    while not udp_port_free(port):
+        if time.time() >= end:
+            break
+        time.sleep(0.5)
+    if udp_port_free(port):
+        return port
+    for other in range(port + 1000, port + 4000, 1000):
+        if udp_port_free(other):
+            print(f"port {port} is still held after {timeout:.0f}s; this run takes {other} instead", flush=True)
+            return other
+    print(f"port {port} and the three after it are all held; starting the server anyway", flush=True)
+    return port
+
+
 def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: list[str], results: list,
            timeout: float, matrix: MatrixRun | None = None, start: int = 0,
            watch: FocusWatch | None = None) -> tuple[list[str], str]:
     """One launch: the local server (and relays), a.bots games, and the run loop, until the run is over, every
     session entry is decided, or (matrix) an entry hung or a game ended; then everything it started is stopped.
     A session's (name, ok, why) verdicts are appended to results. With a matrix the session starts at entry `start`.
-    Returns (the owner's Documents files that changed, why the launch ended: "done", "timeout", "owner", "failed",
+    Returns (the owner's Documents files that changed, why the launch ended: "done", "timeout", "owner", "failed"
+    (a bot exited non-zero), "noserver" (the local server never came up, so nothing could be synchronized),
     or with a matrix "hung", "exited", or "unstarted" when the entry under way never started: no result is
     appended for it then, and matrix.unstarted_why says why)."""
     server_log = open(os.path.join(run_dir, "server.log"), "w")
+    a.port = pick_udp_port(a.port)
     server_env = dict(os.environ)
     # an imitated link: the server holds what it broadcasts, lets it overtake and throws some away
     if a.delay or a.jitter or a.loss:
@@ -526,6 +558,12 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
                               stdin=subprocess.PIPE, stdout=server_log, stderr=subprocess.STDOUT,
                               env=server_env)
     time.sleep(2)
+    if server.poll() is not None:
+        server_log.close()
+        why = open(os.path.join(run_dir, "server.log"), encoding="utf-8", errors="replace").read()
+        print("THE LOCAL SERVER DID NOT START, so nothing could be synchronized and no scenario can mean"
+              f" anything: {why.strip().splitlines()[0] if why.strip() else 'see server.log'}", flush=True)
+        return [], "noserver"
 
     relays = []
     if a.steam_box:
@@ -766,6 +804,10 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
         log = read_log(run_dir, i)
         last_wo = [l for l in log.splitlines() if " WO " in l][-1:]
         print(f"--- {bot_name(i)}: {len(log.splitlines())} log lines; last WO line: {last_wo}")
+        refused = mods_refused(os.path.join(run_dir, "docs-" + bot_name(i)))
+        if refused:
+            print(f"--- {bot_name(i)}: THE GAME DISABLED {', '.join(refused)} and carried on without them,"
+                  " so no bot could run: the mod scripts have a fault the compile check let through")
     return owner_touched, end
 
 
@@ -925,7 +967,7 @@ def main() -> int:
     print(f"run dir: {run_dir}", flush=True)
 
     results = []  # a session's (scenario, ok, why)
-    owner_touched, _ = launch(a, game_args, run_dir, session, results, a.timeout, watch=watch)
+    owner_touched, end = launch(a, game_args, run_dir, session, results, a.timeout, watch=watch)
     watch.stop()
     print(f"--- focus: {watch.summary()}")
     logs = {i: read_log(run_dir, i) for i in range(a.bots)}
@@ -952,6 +994,8 @@ def main() -> int:
             ok, why = False, f"the bots' duel results do not fit together: {results}"
     if owner_touched:
         ok, why = False, f"the owner's Documents changed: {', '.join(owner_touched)}"
+    if end == "noserver":
+        ok, why = False, "the local server did not start: nothing was synchronized, so this says nothing about the mod"
     print(f"RESULT: {'PASS' if ok else 'FAIL'} ({why})")
     return 0 if ok else 1
 

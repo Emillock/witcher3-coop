@@ -9,7 +9,28 @@ published, and that file changes at no other time.
 
 ## Not released yet
 
-Nothing yet.
+What your friend's quests pay, you earn as well. Your journal already followed theirs - an objective ticked
+off, a quest finished - but only the entry moved across: the part of the quest that hands out the reward never
+ran in your game, so you watched a quest complete and were paid nothing for it. Now every reward their quests
+pay reaches you too, and your game works out what it is worth to you: the experience your own level earns, the
+crowns, and the items in your own pack. If they talked the price up in their conversation, you are paid what
+they talked it up to. Rewards from before you joined are not paid out, and a quest you had already finished
+for yourself is not paid twice.
+
+Watching your friend's cutscenes is now on from the start (Options -> Mods -> Witcher Online -> "Watch
+Leader's Cutscenes" still turns it off). It was built but left switched off, because a scene plays out in your
+own game as well as theirs and we were not sure what it would set twice. It would have: a quest you both
+finished within a second or two of each other paid you both halves, and a quest counter ended up holding both
+games' worth. Neither can happen now - your own game will not pay you a second time for something your
+friend's quest has just paid you for, and a counter the two of you both raised is put back to what one of you
+has actually done. That was never really about cutscenes: it was two people playing the same quest at the same
+time, which is the whole point.
+
+And quest progress no longer waits until the two of you are standing together. Your friend's journal, their
+quest facts and now their rewards were only taken up once your game had seen theirs within sixty metres, in
+the same region - so joining them from somewhere else, or carrying on apart after they reloaded a save, left
+you with none of it until you met up again. Sixty metres is what sharing monsters needs, not what following a
+quest needs.
 
 ## New in v0.7.1
 

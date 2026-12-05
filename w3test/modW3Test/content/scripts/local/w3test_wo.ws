@@ -106,6 +106,14 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
         return false;
     }
 
+    // W3T_FACTFIX=off leaves a fact both games raised holding both their values, instead of putting it back.
+    // It is here so any scenario can be run with and without that, which is how it was pinned down as the
+    // reason the death scenarios started respawning somewhere else.
+    if(W3T_GetEnv("W3T_FACTFIX") == "off")
+    {
+        client.getCoopEnemies().SetFactCorrectForTest(false);
+    }
+
     if(scenario == "smoke")
     {
         return true;
@@ -149,6 +157,59 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
             return false;
         }
         return W3T_FactsMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
+    if(scenario == "quest_reward")
+    {
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_RewardLeader(bot, client.getCoopEnemies());
+        }
+        if(ghosts < 1)
+        {
+            return false;
+        }
+        return W3T_RewardMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
+    // no ghosts check: the member spends this scenario 120 m away, where it has no copy of its leader
+    if(scenario == "quest_far")
+    {
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_FarQuestLeader(bot, client.getCoopEnemies());
+        }
+        if(players.Size() < 1)
+        {
+            return false;
+        }
+        return W3T_FarQuestMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
+    if(scenario == "quest_side")
+    {
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_SideQuestLeader(bot, client.getCoopEnemies());
+        }
+        if(players.Size() < 1)
+        {
+            return false;
+        }
+        return W3T_SideQuestMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
+    if(scenario == "scene_safe")
+    {
+        if(ghosts < 1)
+        {
+            return false;
+        }
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_SceneSafeLeader(bot, client.getCoopEnemies());
+        }
+        return W3T_SceneSafeMember(bot, client, client.getCoopEnemies(), players[0]);
     }
 
     if(scenario == "puppet_follow" || scenario == "puppet_walk" || scenario == "puppet_glide")
@@ -7712,6 +7773,664 @@ function W3T_FactsMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_C
     W3T_Log("FACTS member a=" + FactsQuerySum("w3t_coop_fact_a") + " b=" + FactsQuerySum("w3t_coop_fact_b")
         + " applied=" + coop.factsApplied + " last=" + coop.lastFactApplied + " ready=" + coop.FactsReady());
     return FactsQuerySum("w3t_coop_fact_a") == 3 && FactsQuerySum("w3t_coop_fact_b") == 4;
+}
+
+// The three rewards quest_reward uses, from the game's own rewards.xml. All are level 0, so no level scales
+// their experience, and only the shared one pays crowns - which is what lets the member's crowns say exactly
+// which rewards reached it.
+//   before:  paid before the member joins, and must not be paid again for it (xp 25, one schematic)
+//   shared:  paid while the member is in the party, and must reach it whole (xp 50, 90 crowns, one saddle)
+//   both:    the member pays itself first and the leader pays later: it must not be paid twice (xp 50, one rune)
+function W3T_RewardBefore() : name
+{
+    return 'mq1041_1_pro_soldier_ending';
+}
+
+function W3T_RewardBeforeItem() : name
+{
+    return 'Light Armor 2 schematic';
+}
+
+function W3T_RewardShared() : name
+{
+    return 'hr204_regular_reward';
+}
+
+function W3T_RewardSharedItem() : name
+{
+    return 'Horse Saddle 4';
+}
+
+function W3T_RewardBoth() : name
+{
+    return 'mq3009_saving_reward';
+}
+
+function W3T_RewardBothItem() : name
+{
+    return 'Rune perun lesser';
+}
+
+// quest_reward, leader: one reward before anyone joins, one while the member is in the party, and one the
+// member has already paid itself. The middle one is checked to have paid this game too, which is what says
+// the reward still exists in this build's data.
+function W3T_RewardLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
+{
+    var xp, money, items : int;
+
+    if(bot.scenarioCount == 0)
+    {
+        coop.GiveRewardForTest(W3T_RewardBefore());
+        W3T_Log("REWARD leader was paid " + NameToString(W3T_RewardBefore()) + " before anyone joined, shared="
+            + coop.rewardsShared);
+        bot.scenarioCount = 1;
+        return false;
+    }
+    if(bot.scenarioCount == 1)
+    {
+        if(coop.GetRole() != 1)
+        {
+            return false;   // nobody to share a reward with yet
+        }
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 2;
+        return false;
+    }
+    if(bot.scenarioCount == 2 && bot.ElapsedS() - bot.scenarioTime >= 3)
+    {
+        bot.scenarioVec.X = GetWitcherPlayer().levelManager.GetPointsTotal(EExperiencePoint);
+        bot.scenarioVec.Y = thePlayer.GetMoney();
+        bot.scenarioVec.Z = thePlayer.inv.GetItemQuantityByName(W3T_RewardSharedItem());
+        // haggled up, as a dialogue choice does it: 90 crowns become 180, on the leader and on the member
+        thePlayer.SetRewardMultiplier(W3T_RewardShared(), 2.0);
+        coop.GiveRewardForTest(W3T_RewardShared());
+        xp = GetWitcherPlayer().levelManager.GetPointsTotal(EExperiencePoint) - (int)bot.scenarioVec.X;
+        money = thePlayer.GetMoney() - (int)bot.scenarioVec.Y;
+        items = thePlayer.inv.GetItemQuantityByName(W3T_RewardSharedItem()) - (int)bot.scenarioVec.Z;
+        W3T_Log("REWARD leader was paid " + NameToString(W3T_RewardShared()) + ": xp +" + xp + " crowns +" + money
+            + " " + NameToString(W3T_RewardSharedItem()) + " +" + items + " shared=" + coop.rewardsShared);
+        if(xp <= 0 || money <= 0 || items < 1)
+        {
+            W3T_Log("FAIL " + NameToString(W3T_RewardShared()) + " paid this game nothing: no such reward in this build?");
+            W3T_Quit(2);
+            return false;
+        }
+        if(money != 180)
+        {
+            W3T_Log("FAIL the haggled reward paid this game " + money + " crowns, not 180");
+            W3T_Quit(2);
+            return false;
+        }
+        if(coop.rewardsShared < 2)
+        {
+            W3T_Log("FAIL the rewards were not caught to be shared (shared=" + coop.rewardsShared + ")");
+            W3T_Quit(1);
+            return false;
+        }
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 3;
+        return false;
+    }
+    if(bot.scenarioCount == 3 && bot.ElapsedS() - bot.scenarioTime >= 6)
+    {
+        coop.GiveRewardForTest(W3T_RewardBoth());
+        W3T_Log("REWARD leader was paid " + NameToString(W3T_RewardBoth()) + ", which the member paid itself already");
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 4;
+        return false;
+    }
+    return bot.scenarioCount == 4 && bot.ElapsedS() - bot.scenarioTime >= 10;
+}
+
+// quest_reward, member: join 10 s in with its own experience, crowns and items written down, pay itself the
+// third reward, and end up with the leader's shared one whole - and with neither of the others again.
+function W3T_RewardMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies, leader : r_RemotePlayer) : bool
+{
+    var xp, money, shared, before, both : int;
+
+    if(!client.getInParty())
+    {
+        if(bot.ElapsedS() >= 10)
+        {
+            W3T_Log("PARTY join " + leader.username + " (late)");
+            client.joinParty(leader.username);
+        }
+        return false;
+    }
+    if(bot.scenarioCount == 0)
+    {
+        bot.scenarioVec.X = GetWitcherPlayer().levelManager.GetPointsTotal(EExperiencePoint);
+        bot.scenarioVec.Y = thePlayer.GetMoney();
+        bot.scenarioVec.Z = thePlayer.inv.GetItemQuantityByName(W3T_RewardSharedItem());
+        bot.scenarioVec.W = thePlayer.inv.GetItemQuantityByName(W3T_RewardBeforeItem());
+        bot.scenarioFrom.X = thePlayer.inv.GetItemQuantityByName(W3T_RewardBothItem());
+        W3T_Log("REWARD member starts with xp=" + (int)bot.scenarioVec.X + " crowns=" + (int)bot.scenarioVec.Y
+            + " " + NameToString(W3T_RewardSharedItem()) + "=" + (int)bot.scenarioVec.Z
+            + " " + NameToString(W3T_RewardBeforeItem()) + "=" + (int)bot.scenarioVec.W
+            + " " + NameToString(W3T_RewardBothItem()) + "=" + (int)bot.scenarioFrom.X);
+        bot.scenarioCount = 1;
+        return false;
+    }
+    if(bot.scenarioCount == 1)
+    {
+        coop.GiveRewardForTest(W3T_RewardBoth());
+        W3T_Log("REWARD member paid itself " + NameToString(W3T_RewardBoth()) + " before its leader did");
+        bot.scenarioCount = 2;
+        return false;
+    }
+    xp = GetWitcherPlayer().levelManager.GetPointsTotal(EExperiencePoint) - (int)bot.scenarioVec.X;
+    money = thePlayer.GetMoney() - (int)bot.scenarioVec.Y;
+    shared = thePlayer.inv.GetItemQuantityByName(W3T_RewardSharedItem()) - (int)bot.scenarioVec.Z;
+    before = thePlayer.inv.GetItemQuantityByName(W3T_RewardBeforeItem()) - (int)bot.scenarioVec.W;
+    both = thePlayer.inv.GetItemQuantityByName(W3T_RewardBothItem()) - (int)bot.scenarioFrom.X;
+    W3T_Log("REWARD member applied=" + coop.rewardsApplied + " own=" + coop.rewardsOwn
+        + " haggled=" + coop.rewardsHaggled + " last=" + NameToString(coop.lastRewardApplied)
+        + " xp +" + xp + " crowns +" + money
+        + " shared item +" + shared + " pre-join item +" + before + " its own item +" + both);
+    if(coop.rewardsApplied > 1)
+    {
+        W3T_Log("FAIL " + coop.rewardsApplied + " rewards were paid here; only the leader's shared one should have been");
+        W3T_Quit(1);
+        return false;
+    }
+    if(before != 0)
+    {
+        W3T_Log("FAIL the member was paid " + NameToString(W3T_RewardBefore()) + ", a reward from before it joined");
+        W3T_Quit(1);
+        return false;
+    }
+    if(both > 1)
+    {
+        W3T_Log("FAIL " + NameToString(W3T_RewardBoth()) + " was paid twice here");
+        W3T_Quit(1);
+        return false;
+    }
+    if(coop.rewardsApplied < 1 || coop.rewardsOwn < 1)
+    {
+        return false;   // still waiting for the shared reward, or for the one it already had
+    }
+    if(coop.lastRewardApplied != W3T_RewardShared())
+    {
+        W3T_Log("FAIL the member was paid " + NameToString(coop.lastRewardApplied) + ", not the leader's shared reward");
+        W3T_Quit(1);
+        return false;
+    }
+    // Only the shared reward pays crowns, and its 90 were haggled to 180 in the leader's dialogue: that exact
+    // sum says the reward arrived, that what the leader talked it up to came with it, and that nothing else did.
+    if(money != 180 || shared != 1 || both != 1)
+    {
+        W3T_Log("FAIL the leader's reward did not reach the member whole");
+        W3T_Quit(1);
+        return false;
+    }
+    if(coop.rewardsHaggled < 1)
+    {
+        W3T_Log("FAIL the member was paid 180 crowns without hearing what the reward was haggled to");
+        W3T_Quit(1);
+        return false;
+    }
+    W3T_Log("REWARD the member earned the leader's quest reward at what its friend haggled it to: xp +" + xp
+        + " crowns +" + money + " " + NameToString(W3T_RewardSharedItem()) + " +" + shared + "; it was not paid"
+        + " the one from before it joined, nor a second time for the one it had already earned");
+    return true;
+}
+
+// quest_far, leader: pay the shared reward once the member is in the party, which it joins from 120 m away.
+function W3T_FarQuestLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
+{
+    var money : int;
+
+    if(bot.scenarioCount == 0)
+    {
+        if(coop.GetRole() != 1)
+        {
+            return false;
+        }
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 1;
+        return false;
+    }
+    if(bot.scenarioCount == 1 && bot.ElapsedS() - bot.scenarioTime >= 3)
+    {
+        bot.scenarioVec.Y = thePlayer.GetMoney();
+        coop.GiveRewardForTest(W3T_RewardShared());
+        FactsAdd("w3t_coop_far_fact", 7);   // the facts channel is stamped with the same epoch as the rewards
+        money = thePlayer.GetMoney() - (int)bot.scenarioVec.Y;
+        W3T_Log("FARQUEST leader was paid " + NameToString(W3T_RewardShared()) + ": crowns +" + money
+            + " shared=" + coop.rewardsShared + " fact=" + FactsQuerySum("w3t_coop_far_fact"));
+        if(money != 90)
+        {
+            W3T_Log("FAIL the reward paid this game " + money + " crowns, not 90");
+            W3T_Quit(2);
+            return false;
+        }
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 2;
+        return false;
+    }
+    return bot.scenarioCount == 2 && bot.ElapsedS() - bot.scenarioTime >= 12;
+}
+
+// quest_far, member: go 120 m away BEFORE joining and stay there, so this game never learns which run of its
+// leader's game is speaking from close quarters - the worlds share monsters only within 60 m, and the journal
+// channel the rewards ride on used to be identified from inside that range alone. Quest progress is not
+// supposed to depend on standing together, so the reward has to arrive out here.
+function W3T_FarQuestMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies, leader : r_RemotePlayer) : bool
+{
+    var target : Vector;
+    var away : float;
+    var money, items : int;
+
+    if(bot.scenarioCount == 0)
+    {
+        target = thePlayer.GetWorldPosition();
+        target.X += 120;
+        thePlayer.Teleport(target);
+        W3T_Log("FARQUEST member went 120 m away before joining, to " + W3T_VecStr(target));
+        bot.scenarioCount = 1;
+        return false;
+    }
+    if(!client.getInParty())
+    {
+        if(bot.ElapsedS() >= 10)
+        {
+            W3T_Log("PARTY join " + leader.username + " (from 120 m away)");
+            client.joinParty(leader.username);
+        }
+        return false;
+    }
+    if(bot.scenarioCount == 1)
+    {
+        bot.scenarioVec.Y = thePlayer.GetMoney();
+        bot.scenarioVec.Z = thePlayer.inv.GetItemQuantityByName(W3T_RewardSharedItem());
+        W3T_Log("FARQUEST member starts with crowns=" + (int)bot.scenarioVec.Y
+            + " " + NameToString(W3T_RewardSharedItem()) + "=" + (int)bot.scenarioVec.Z);
+        bot.scenarioCount = 2;
+        return false;
+    }
+    away = VecDistance(leader.pos, thePlayer.GetWorldPosition());
+    money = thePlayer.GetMoney() - (int)bot.scenarioVec.Y;
+    items = thePlayer.inv.GetItemQuantityByName(W3T_RewardSharedItem()) - (int)bot.scenarioVec.Z;
+    W3T_Log("FARQUEST member away=" + FloatToStringPrec(away, 1) + " m applied=" + coop.rewardsApplied
+        + " last=" + NameToString(coop.lastRewardApplied) + " crowns +" + money + " item +" + items
+        + " fact=" + FactsQuerySum("w3t_coop_far_fact"));
+    if(away < 70.0)
+    {
+        W3T_Log("FAIL the member is only " + FloatToStringPrec(away, 1) + " m from its leader: this proves nothing");
+        W3T_Quit(2);
+        return false;
+    }
+    if(coop.rewardsApplied < 1 || FactsQuerySum("w3t_coop_far_fact") != 7)
+    {
+        return false;
+    }
+    if(money != 90 || items != 1)
+    {
+        W3T_Log("FAIL the reward reached the far member as crowns +" + money + " item +" + items);
+        W3T_Quit(1);
+        return false;
+    }
+    W3T_Log("FARQUEST the member was paid its leader's quest reward and given its quest fact from "
+        + FloatToStringPrec(away, 1) + " m away: crowns +" + money + " "
+        + NameToString(W3T_RewardSharedItem()) + " +" + items + " fact=" + FactsQuerySum("w3t_coop_far_fact"));
+    return true;
+}
+
+// True when a quest is one of the optional kinds: a side quest, a witcher contract (MonsterHunt) or a
+// treasure hunt. Story and Chapter are the main line.
+function W3T_QuestIsOptional(journalQuest : CJournalQuest) : bool
+{
+    var kind : eQuestType;
+
+    if(!journalQuest)
+    {
+        return false;
+    }
+    kind = journalQuest.GetType();
+    return kind == Side || kind == MonsterHunt || kind == TreasureHunt;
+}
+
+function W3T_QuestKindStr(journalQuest : CJournalQuest) : string
+{
+    var kind : eQuestType;
+
+    if(!journalQuest)
+    {
+        return "-";
+    }
+    kind = journalQuest.GetType();
+    if(kind == Story) { return "Story"; }
+    if(kind == Chapter) { return "Chapter"; }
+    if(kind == Side) { return "Side"; }
+    if(kind == MonsterHunt) { return "MonsterHunt"; }
+    if(kind == TreasureHunt) { return "TreasureHunt"; }
+    return "?";
+}
+
+// quest_side, leader: play through one OPTIONAL quest - a side quest, a contract or a treasure hunt, never the
+// main line - and do to it the four things a playthrough does: focus it, start an objective, finish that
+// objective, and take the reward. The member's half has to end up with all four. quest_sync takes whatever
+// quest it finds first, which on most saves is a main one, so this is the half of the journal that was only
+// ever argued from the code.
+function W3T_SideQuestLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
+{
+    var manager : CWitcherJournalManager;
+    var quests, phases, objectives : array<CJournalBase>;
+    var journalQuest, chosen : CJournalQuest;
+    var objective, found : CJournalBase;
+    var kinds : string;
+    var i, j, k : int;
+
+    manager = theGame.GetJournalManager();
+    if(bot.scenarioCount == 0)
+    {
+        if(coop.GetRole() != 1)
+        {
+            return false;   // wait for the member to be in the party
+        }
+        manager.GetActivatedOfType('CJournalQuest', quests);
+        for(i = 0; i < quests.Size() && !objective; i += 1)
+        {
+            journalQuest = (CJournalQuest)quests[i];
+            if(!journalQuest || manager.GetEntryStatus(journalQuest) != JS_Active)
+            {
+                continue;
+            }
+            kinds += W3T_QuestKindStr(journalQuest) + " ";
+            if(!W3T_QuestIsOptional(journalQuest))
+            {
+                continue;
+            }
+            phases.Clear();
+            manager.GetAllChildren(journalQuest, phases);
+            for(j = 0; j < phases.Size() && !objective; j += 1)
+            {
+                objectives.Clear();
+                manager.GetAllChildren(phases[j], objectives);
+                for(k = 0; k < objectives.Size() && !objective; k += 1)
+                {
+                    if((CJournalQuestObjective)objectives[k] && manager.GetEntryStatus(objectives[k]) == JS_Inactive
+                        && IsNameValid(objectives[k].GetUniqueScriptTag()))
+                    {
+                        objective = objectives[k];
+                        chosen = journalQuest;
+                    }
+                }
+            }
+        }
+        if(!objective)
+        {
+            W3T_Log("FAIL no optional quest with an unstarted objective on this save (active quests: " + kinds + ")");
+            W3T_Quit(2);
+            return false;
+        }
+        bot.scenarioName = objective.GetUniqueScriptTag();
+        bot.scenarioText = W3T_QuestKindStr(chosen);
+        manager.SetTrackedQuest(chosen);
+        manager.ActivateEntry(objective, JS_Active, true, true);
+        W3T_Log("SIDEQUEST leader focused a " + bot.scenarioText + " quest and started objective "
+            + NameToString(bot.scenarioName));
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 1;
+        return false;
+    }
+
+    // give the member its journal list, then finish the objective and take the reward
+    if(bot.scenarioCount == 1 && bot.ElapsedS() - bot.scenarioTime >= 4.0)
+    {
+        found = manager.GetEntryByTag(bot.scenarioName);
+        if(!found)
+        {
+            W3T_Log("FAIL the leader lost its own objective entry");
+            W3T_Quit(2);
+            return false;
+        }
+        manager.ActivateEntry(found, JS_Success, true, true);
+        coop.GiveRewardForTest(W3T_RewardShared());
+        W3T_Log("SIDEQUEST leader finished the objective and took the reward: status="
+            + coop.JournalStatusOf(bot.scenarioName) + " shared=" + coop.rewardsShared);
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 2;
+        return false;
+    }
+    return bot.scenarioCount == 2 && bot.ElapsedS() - bot.scenarioTime >= 12.0;
+}
+
+// quest_side, member: join late and end up with the leader's optional quest focused, its objective finished
+// rather than merely started, and its reward paid - the whole of a quest step, on a quest that is not the
+// main line.
+function W3T_SideQuestMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies, leader : r_RemotePlayer) : bool
+{
+    var manager : CWitcherJournalManager;
+    var tracked : CJournalQuest;
+    var phases, objectives : array<CJournalBase>;
+    var done : CJournalBase;
+    var money, i, j : int;
+
+    if(!client.getInParty())
+    {
+        if(bot.ElapsedS() >= 10)
+        {
+            W3T_Log("PARTY join " + leader.username + " (late)");
+            client.joinParty(leader.username);
+        }
+        return false;
+    }
+    manager = theGame.GetJournalManager();
+    if(bot.scenarioCount == 0)
+    {
+        bot.scenarioVec.X = thePlayer.GetMoney();
+        bot.scenarioCount = 1;
+        return false;
+    }
+
+    tracked = manager.GetTrackedQuest();
+    money = thePlayer.GetMoney() - (int)bot.scenarioVec.X;
+    if(bot.ElapsedS() - bot.scenarioActAt >= 1.0)
+    {
+        bot.scenarioActAt = bot.ElapsedS();
+        W3T_Log("SIDEQUEST member tracked=" + NameToString(coop.lastTrackedApplied)
+            + " kind=" + W3T_QuestKindStr(tracked) + " applied=" + coop.journalApplied
+            + " last=" + NameToString(coop.lastJournalApplied) + " status=" + coop.JournalStatusOf(coop.lastJournalApplied)
+            + " rewards=" + coop.rewardsApplied + " crowns +" + money);
+    }
+
+    // the quest the leader focused has to be focused here too, and it has to be an optional one
+    if(coop.trackedApplied < 1 || !tracked)
+    {
+        return false;
+    }
+    if(!W3T_QuestIsOptional(tracked))
+    {
+        W3T_Log("FAIL the member is focused on a " + W3T_QuestKindStr(tracked) + " quest, not the leader's optional one");
+        W3T_Quit(1);
+        return false;
+    }
+
+    // ...with a finished objective inside it, not just a started one. Objectives sit under a phase, so this is
+    // two levels down from the quest: a quest's own children are its phases.
+    manager.GetAllChildren(tracked, phases);
+    for(i = 0; i < phases.Size() && !done; i += 1)
+    {
+        objectives.Clear();
+        manager.GetAllChildren(phases[i], objectives);
+        for(j = 0; j < objectives.Size() && !done; j += 1)
+        {
+            if((CJournalQuestObjective)objectives[j] && manager.GetEntryStatus(objectives[j]) == JS_Success)
+            {
+                done = objectives[j];
+            }
+        }
+    }
+    if(!done || coop.rewardsApplied < 1)
+    {
+        return false;
+    }
+    if(money != 90)
+    {
+        W3T_Log("FAIL the optional quest's reward reached the member as crowns +" + money);
+        W3T_Quit(1);
+        return false;
+    }
+    W3T_Log("SIDEQUEST the member has its leader's " + W3T_QuestKindStr(tracked) + " quest focused, objective "
+        + NameToString(done.GetUniqueScriptTag()) + " finished and its reward paid: crowns +" + money);
+    return true;
+}
+
+// scene_safe: why watching a friend's cutscene used to be off by default. The member plays the leader's scene
+// against its OWN save, so everything that scene sets gets set a second time on top of what the leader sends.
+// Three things stop that, and this measures all three at once while the scene is actually being followed: a
+// fact only ever goes UP to the leader's value, a reward the member has already paid itself is skipped, and a
+// journal entry is set to a status rather than counted. The member arrives already holding the leader's fact
+// value and already paid, and must come out of the scene with neither doubled.
+function W3T_SceneSafeLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
+{
+    var scene : CStoryScene;
+
+    if(bot.scenarioCount == 0)
+    {
+        if(bot.ElapsedS() < 8.0 || coop.GetRole() != 1)
+        {
+            return false;
+        }
+        FactsAdd("w3t_coop_dbl_fact", 5);
+        FactsAdd("w3t_coop_dbl_proof", 3);   // one the member does NOT have: proof its fact page arrived at all
+        coop.GiveRewardForTest(W3T_RewardShared());
+        bot.scenarioText = W3T_FirstGhostName();
+        scene = (CStoryScene)LoadResource("movies\cutscenes\movie_player.w2scene", true);
+        if(!scene)
+        {
+            W3T_Log("FAIL the leader could not load the scene");
+            W3T_Quit(2);
+            return false;
+        }
+        theGame.GetStorySceneSystem().PlayScene(scene, "Input");
+        W3T_Log("SCENESAFE leader set fact=5 and proof=3, took the reward (shared=" + coop.rewardsShared
+            + ") and started the cutscene");
+        bot.scenarioCount = 1;
+        bot.scenarioTime = bot.ElapsedS();
+        return false;
+    }
+    if(bot.ElapsedS() - bot.scenarioActAt >= 1.0)
+    {
+        bot.scenarioActAt = bot.ElapsedS();
+        W3T_Log("SCENESAFE leader scene=" + coop.SceneNow() + " memberInScene="
+            + coop.PlayerInScene(bot.scenarioText) + " fact=" + FactsQuerySum("w3t_coop_dbl_fact"));
+    }
+    // let the member out again once it is watching, exactly as scene_follow does
+    if(bot.scenarioPhase == 0 && coop.PlayerInScene(bot.scenarioText))
+    {
+        bot.scenarioPhase = 1;
+        bot.scenarioTime = bot.ElapsedS();
+        coop.SetSceneForTest("");
+        W3T_Log("SCENESAFE leader has told the member its scene is over");
+    }
+    return bot.scenarioPhase == 1 && bot.ElapsedS() - bot.scenarioTime > 20.0;
+}
+
+function W3T_SceneSafeMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies,
+    leader : r_RemotePlayer) : bool
+{
+    var fact, proof, money : int;
+
+    // The order is forced, not left to the join timing: this game waits until the leader's fact and the
+    // leader's reward are both HERE, and only then does the same quest step itself. That is the order a double
+    // lands in - and the order that failed before `SkipOwnReward` and the fact correction - so both of them are
+    // on the line every run rather than only when the games happen to race that way.
+    if(bot.scenarioCount == 0)
+    {
+        // read before the test forces it: a fresh game stores no value for the option, so this is the default
+        // the options matrix ships, and it is meant to be on
+        W3T_Log("SCENESAFE the option's own default in a fresh game: " + coop.FollowCutscenesOn());
+        if(!coop.FollowCutscenesOn())
+        {
+            W3T_Log("FAIL watching a leader's cutscenes is not on by default");
+            W3T_Quit(1);
+            return false;
+        }
+        coop.SetFollowForTest(true);
+        bot.scenarioVec.X = thePlayer.GetMoney();
+        bot.scenarioCount = 1;
+        return false;
+    }
+    if(!client.getInParty())
+    {
+        W3T_Log("PARTY join " + leader.username);
+        client.joinParty(leader.username);
+        return false;
+    }
+
+    fact = FactsQuerySum("w3t_coop_dbl_fact");
+    proof = FactsQuerySum("w3t_coop_dbl_proof");
+    money = thePlayer.GetMoney() - (int)bot.scenarioVec.X;
+    if(bot.ElapsedS() - bot.scenarioActAt >= 1.0)
+    {
+        bot.scenarioActAt = bot.ElapsedS();
+        W3T_Log("SCENESAFE member step=" + bot.scenarioCount + " follows=" + coop.sceneFollows
+            + " scene=" + coop.SceneNow() + " fact=" + fact + " proof=" + proof + " crowns +" + money
+            + " applied=" + coop.rewardsApplied + " own=" + coop.rewardsOwn
+            + " refused=" + coop.rewardsRefused + " corrected=" + coop.factsCorrected
+            + " why=" + coop.lastFollowFault);
+    }
+
+    if(bot.scenarioCount == 1)
+    {
+        if(coop.rewardsApplied < 1 || fact != 5)
+        {
+            return false;   // wait for the leader's reward and its fact to be here
+        }
+        if(money != 90)
+        {
+            W3T_Log("FAIL the leader's reward reached the member as crowns +" + money + ", not 90");
+            W3T_Quit(1);
+            return false;
+        }
+        FactsAdd("w3t_coop_dbl_fact", 5);
+        coop.GiveRewardForTest(W3T_RewardShared());
+        W3T_Log("SCENESAFE member has the leader's reward and fact; now it does the same step itself:"
+            + " fact=" + FactsQuerySum("w3t_coop_dbl_fact") + " crowns +"
+            + (thePlayer.GetMoney() - (int)bot.scenarioVec.X) + " refused=" + coop.rewardsRefused);
+        bot.scenarioCount = 2;
+        bot.scenarioTime = bot.ElapsedS();
+        return false;
+    }
+
+    // Crowns cannot be taken back out of a pack, so a second payment has to be refused outright, not put right.
+    if(money > 90)
+    {
+        W3T_Log("FAIL the member was paid twice for one quest: crowns +" + money);
+        W3T_Quit(1);
+        return false;
+    }
+    // A fact can be put right, and is, on the leader's next page half a second later - but not for long.
+    if(fact > 5 && bot.ElapsedS() - bot.scenarioTime > 6.0)
+    {
+        W3T_Log("FAIL the fact held both games' worth for "
+            + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 1) + " s: " + fact + ", not 5");
+        W3T_Quit(1);
+        return false;
+    }
+    if(bot.scenarioPhase == 0 && coop.sceneFollows >= 1 && coop.SceneNow() != "")
+    {
+        bot.scenarioPhase = 1;
+        W3T_Log("SCENESAFE member is watching the leader's cutscene after " + coop.sceneFollowTries + " try(s)");
+    }
+    // Its own payment has to have been turned down, its own fact folded back in, the leader's other fact has to
+    // be here (or none of the above means anything), and it has to be in the cutscene while all this happens.
+    if(bot.scenarioPhase != 1 || coop.rewardsRefused < 1 || coop.factsCorrected < 1
+        || proof != 3 || fact != 5 || money != 90)
+    {
+        return false;
+    }
+    if(coop.SceneNow() == "" || coop.followSkips >= 1)
+    {
+        W3T_Log("SCENESAFE the member did the same quest step as its leader while watching its cutscene, and"
+            + " nothing was set twice: fact=" + fact + " (the leader's page did arrive: proof=" + proof
+            + ") crowns +" + money + " - its own payment turned down=" + coop.rewardsRefused
+            + ", facts put back=" + coop.factsCorrected + ", after " + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 2) + " s");
+        return true;
+    }
+    return false;
 }
 
 // puppet_follow, leader: a drowner (or W3T_MONSTER) 14 m from the member's ghost (neutral to this Geralt), so it

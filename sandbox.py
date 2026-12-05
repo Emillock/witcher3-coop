@@ -61,6 +61,23 @@ def set_settings(path, values):
     open(path, "wb").write(nl.join(lines).encode("utf-8"))
 
 
+def mods_refused(docs):
+    """Mods the game disabled in this sandbox. It writes Enabled=false for a mod it would not load - a script
+    fault it decided to carry on without - and then nothing in the run says why no bot ever ran. (The launcher
+    and W3T_DISABLE_MODS write Enabled=0 instead, so a mod switched off on purpose is not reported here.)"""
+    path = os.path.join(docs, "The Witcher 3", "mods.settings")
+    if not os.path.exists(path):
+        return []
+    out, section = [], ""
+    for line in open(path, "rb").read().decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+        elif line.replace(" ", "").lower() == "enabled=false":
+            out.append(section)
+    return out
+
+
 def make_sandbox(docs, save_filter=None):
     """Creates <docs>\\The Witcher 3 with settings copies; with save_filter (str), also the newest matching save.
     Returns the copied save's file name or None."""

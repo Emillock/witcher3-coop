@@ -8,7 +8,7 @@ with an earlier one.
 |---|---|
 | `python relay\selftest.py` | Two relays and a mock Steam, no game. Checks traffic in both directions, a client that arrives late, and that a non-member can't reach the server. |
 | `python relay\multi_peer_test.py` | One host and two join relays over mock Steam, no game. Checks simultaneous traffic, distinct server-side UDP endpoints, reply isolation, guest timeout and rejoining without disrupting the other players. Use `--check-port-retry` to deliberately occupy the first guest's candidate port and verify recovery. |
-| `./compile.sh <tag>` (Git Bash) | Deploys the port and the test bot into the game folder and runs only the game's script compiler. |
+| `./compile.sh <tag>` (Git Bash) | Deploys the port and the test bot into the game folder and runs only the game's script compiler. It also fails when the game *refused* the mods: on a script fault the game can disable each one (`Enabled=false` in the sandbox's `mods.settings`), write no error report and exit as though all were well. That read here as a pass, and every run after it then sat at the startup movies with no bot and nothing saying why. `mods_refused()` in `sandbox.py` is the check; `run_test.py` says the same thing per bot at the end of a run. |
 | `python run_test.py see_each_other` | Starts a local server and two games driven by the bot. They must spawn each other. |
 | `python run_test.py movement [--relay]` | One bot walks while the other checks that its copy follows. `--relay` sends the second bot through w3relay over mock Steam. |
 | `python run_test.py horse_ride` | One bot calls its horse, mounts it and rides, then gets off and walks away; the other checks that its copy sits on Witcher Online's horse for remote riders, that the horse follows, and that it stays in sight where it was left. `W3T_HORSE_PARTY=1`: in a party. |
@@ -53,6 +53,10 @@ with an earlier one.
 | `python run_test.py scene_follow` | The leader plays a cutscene (the game's own movie player scene, the one that needs no quest and no other actors) and the member has to end up watching that same scene - the leader's scene line, the input table the client serves and the member's own PlayScene. Then the leader says its scene is over and the member must work its way out of the one it followed rather than sit in it. |
 | `python run_test.py dialog_sync` | The member follows the leader's tracked quest and skips, and gets the leader's dialogue pick when it reaches the choices 6 s later. |
 | `python run_test.py facts_sync` | Quest facts the leader's game sets (before and after the member joins) reach the member with the same values. |
+| `python run_test.py quest_far` | Quest progress must not depend on standing together. The member teleports 120 m away **before** joining - outside the 60 m the worlds share monsters within, which is where the leader's run used to be identified - and the leader is then paid a reward and sets a quest fact, both of which have to reach it out there. It fails outright if the member is within 70 m, so it cannot pass by standing too close. With the old order the member got nothing for the rest of the run; now the reward and the fact arrive 0.61 s later. |
+| `python run_test.py quest_side` | A whole quest step on a quest that is **not** the main line, which is what "optional quests sync too" rested on reading the code rather than playing one. The leader walks its journal for an active quest whose `GetType()` is Side, MonsterHunt (a witcher contract) or TreasureHunt, and does to it the four things a playthrough does: focuses it, starts an objective, finishes that objective, takes the reward. The member joins 10 s in and must end up with all four - the same quest focused and optional on its side too, an objective inside it at `JS_Success` rather than merely started, and the 90 crowns. Measured 0.93 s after the leader, on the test save's "CG: Innkeepers". It fails outright if the save has no optional quest to use, naming the kinds it did find, so it cannot pass by quietly testing a main quest. |
+| `python run_test.py scene_safe` | Why watching a friend's cutscene used to be off by default, measured - and it turned out not to be about cutscenes. The member does the same quest step its leader has just done while watching the leader's cutscene, and the order is forced rather than left to the join timing: it waits until the leader's fact and the leader's reward are both in its own game, then does the step itself. On the build before the fix that gave a fact holding 10 where both games held 5, and a second payment for one quest. Now the member's own payment is refused outright (crowns cannot be taken back out of a pack) and the fact is folded back to one game's worth, both of which the test requires - along with a second fact the member never had, so that "nothing was doubled" cannot pass by nothing arriving. |
+| `python run_test.py quest_reward` | What the leader's quests pay reaches the member, and only what should. Three rewards out of the game's own `rewards.xml`, all level 0 so no level scales them and only the middle one pays crowns: one paid before the member joins, which it must not be paid for; one paid while it is in the party, which must reach it whole (50 experience, 90 crowns and the item); and one the member pays itself first and the leader pays later, which must not be paid twice. The leader also haggles the shared one to double before taking it, as a dialogue choice does, so its 90 crowns must become 180 on both sides. Measured leader to member: 0.76 s. |
 | `python run_test.py puppet_follow` | The leader's drowner runs 14 m; its copy is never more than 3.5 m behind it for a second, and is within 1.5 m of it once it has run 8 m. It must cover that ground, too: a copy put where its monster is (`puppetsSnapped`) fails, since being carried there closes the gap just as well and is what looked like monsters teleporting. |
 | `python run_test.py puppet_walk [--monster PATH]` | As `puppet_follow`, and the copy must run on its legs: its foot swings at least half as far as the leader's real monster's (a slide alone swings it about 0.1 m). `--monster` takes another template's depot path. `puppet_glide` is the same run with copies only sliding, as a baseline. |
 | `run_test.py <scenario> --delay <ms> [--jitter <ms>] [--loss <pct>]` | Over an imitated link: the test server holds every broadcast that long (plus up to jitter, so packets overtake each other) and throws that percentage away. A run on one PC otherwise has none of this, which is why faults a friend sees over the internet cannot appear in it. The server's log says what it was asked for. |
@@ -66,7 +70,7 @@ with an earlier one.
 | `run_test.py film --size 960x540 --record 340 --record-from "FILM ready"` (with `W3T_TICK=0.25`) | One unbroken co-op session, played rather than staged, for the feature reel. It opens where the save starts, with both players already standing together: the leader is on its horse (it got on before the filming - see the horse notes below), the member runs to it and climbs on behind, they ride, get off, greet each other with chat and an emote, and only then travel to the nearest monster nest, where they fight drowners side by side with swords and signs, shoot the crossbow, take a limb off one with a killing blow, loot what a shared kill leaves, charm another with Axii, and open the player menu. Each chapter logs `FILM chapter <name>`, which is where `montage.py` cuts. The only teleport after `FILM ready` is the travel to the nest, which has a chapter of its own (`travel`) so the reel can leave it out; anything else closed outright says so in the log. Filming starts only once the marker is in EVERY bot's log plus `--record-settle` seconds, since a bot logs its first lines while its game is still on the loading screen, and a window something covers is drawn with PrintWindow instead of copied from the screen, so no other window's picture can reach the film. A run of a single scenario writes no `SCENARIO x start` line, so film those from `"LOADING screen finished"` with a longer `--record-settle`. |
 | `run_test.py horse_drive --bots 1 --duration 260` (with `W3T_TICK=0.25`) | Can a ridden horse be driven from script? It mounts and tries six ways towards a spot 40 m off, 10 s each, and logs how far each one moved it - the rider's own move action, the horse's own, the horse's with manual control taken away, the gallop speed the player's input would set, vanilla's follow-another-horse with a loose horse sent ahead as the control, and the stick the rider's input would have given it, put in where the horse reads it. On 5.0.0.1090142 the first five move it 0 m and the sixth 28 m, so it passes on that one; `W3T_HORSE_AT_NEST=1` runs it where the film rides instead of where the save starts. |
 | `python fluency.py <video.mp4> [--half left|right|both|all]` | How a recording moves, from ffmpeg's frame-to-frame difference: how many frames really change (new pictures a second), where a window stood still (`--freeze`), and where the picture jumped (`--jump`, which is what a teleport looks like). `--half` judges one game's window or each in turn. |
-| `python run_suite.py [--steam-box <box> [--all]] [--no-session]` | The scenarios above with a summary table. Those that can share a game run as one session; quest_sync, quest_catchup, scene_follow, dialog_sync, facts_sync and real_encounter get fresh games (scene_follow ends inside a cutscene that ignores a skip, so nothing can follow it in the same game). Over Steam only 4 scenarios run by default (only the transport differs): movement, shared_enemy, member_combat, sign_visuals. `python run_suite.py gwent_duel` runs the Gwent duel deck/seed matrix instead (`GWENT_DUEL_MATRIX`: one gwent_duel per deck pair, seed and switches; not part of the default), as `run_test.py --matrix` sessions of several duels per game launch (`--no-session`: fresh games for every duel). |
+| `python run_suite.py [--steam-box <box> [--all]] [--no-session]` | The scenarios above with a summary table. Those that can share a game run as one session; the rest get fresh games - quest_sync, quest_catchup, quest_reward, quest_far, quest_side, scene_follow, scene_safe, dialog_sync, facts_sync and real_encounter because they need a settled save of their own (scene_follow and scene_safe end inside a cutscene that ignores a skip, so nothing can follow them in the same game), and rider_sync, ride_stall, mounted_fight and enemy_spells because a session that has already mounted a horse cannot mount again and a leshen that has cast will not cast to order. Over Steam only 4 scenarios run by default (only the transport differs): movement, shared_enemy, member_combat, sign_visuals. `python run_suite.py gwent_duel` runs the Gwent duel deck/seed matrix instead (`GWENT_DUEL_MATRIX`: one gwent_duel per deck pair, seed and switches; not part of the default), as `run_test.py --matrix` sessions of several duels per game launch (`--no-session`: fresh games for every duel). |
 | `python server_coop_test.py` | The server's co-op channel with two fake clients, no game. |
 | `run_test.py <scenario> --steam-box <box>` | Over real Steam between two accounts on one PC. The host relay uses this PC's Steam; the joiner relay runs in a [Sandboxie-Plus](https://sandboxie-plus.com) box whose Steam is logged in to a second account. |
 | `python arrange_windows.py` | Places all open Witcher 3 windows side by side (the harness does this for its bots). |
@@ -222,6 +226,66 @@ put it somewhere else.
   the leader never in combat - since Igni's cone falls short of seven metres and the dry search can place a
   monster further out than the fixed six metres did. The caster steps to 3.5 m first: 5 casts, burning, in
   combat, health falling.
+- **Three scenarios failed in a suite and passed on their own, and none of the three was the mod.** In the
+  2026-12-05 suite `mounted_fight`, `rider_sync` and `enemy_spells` failed and all three passed in fresh games
+  straight afterwards (3/3). Calling that "flaky" and re-running was the wrong answer: the three had three
+  different causes, and two of them are now fixed rather than tolerated.
+  - `mounted_fight` failed inside the long shared session with "the rider never got onto a horse within a
+    minute". The engine refuses to put a player on a horse again after a mount and a dismount, so a session
+    that has already run `horse_ride` leaves later horse scenarios with no way up. It is in `FRESH` now, which
+    is where `rider_sync` and `ride_stall` already were for the same reason.
+  - `enemy_spells` waits for a leshen to decide to cast - 122 s on its own - and in a session it had not done
+    so inside the 330 s limit. Also in `FRESH` now.
+  - `rider_sync` was not the game at all, and this is the one worth remembering. Its `server.log` begins
+    `java.net.BindException: Address already in use` - the previous session's server still held UDP 41000, the
+    new one died at startup, and the scenario ran its full 109 s with **no server**, which looks exactly like
+    the mod dropping every message. `run_test.py` now waits for the port, moves to the next free one in steps
+    of 1000 if it stays held, and - if the server dies anyway - says so and stops instead of running the
+    scenario blind, so this can never again be read as a sync failure. Same shape of fault as the compile
+    check that passed a build the game had refused: **the harness must never let infrastructure failure wear
+    the mod's clothes.** (Its sibling in the same change: `end = "failed"` already meant "a bot exited
+    non-zero", so reusing it for the dead server made two real horse failures print the server's message. The
+    dead server has its own reason, `"noserver"`, now.)
+
+  Both moves were confirmed on the next full suite (2026-12-05, **53/59**): `mounted_fight` and `enemy_spells`
+  passed in fresh games, and `igni_damage` - which failed in the long session the same way - passed in one too,
+  so it is a candidate for `FRESH` the next time it bites. The horse pair stayed intermittent in that run and
+  each failed its own way, then **both passed on a re-run** (`rider_sync` 96 s, `ride_stall` 111 s). That is
+  the engine, not the mod, and the two signatures are worth knowing apart:
+  - **The rider's game hangs at the mount.** `rider_sync`: BotA logged 56 lines, ending on `RIDE mount`, and
+    then nothing for the remaining 274 s while its process sat alive at a fixed 7159 MB. Meanwhile BotB ran
+    normally and watched a ghost frozen on one spot (`animated=0 ridden=0`). A log that stops dead on one line
+    with the process still up is a hung game, not a sync failure; look for it before reading anything else.
+  - **The engine refuses a second mounting.** `ride_stall`: 351 `RIDE` lines and then `the rider never got
+    onto a horse within a minute`. That scenario dismounts and remounts by design, which is exactly what the
+    engine will not do twice in one game, so it carries this risk even in a fresh game.
+
+  The same run turned up a third signature, in both death scenarios at once, worth knowing because it reads
+  like a sync failure and is not one:
+
+- **Where the engine puts a player after death decides whether the death scenarios can finish.** Both
+  `member_death` and `leader_death` stalled with `enemies=0`, `puppets=0` and - the giveaway - `ghost=none` in
+  the other game's view. Nothing was wrong with the dying or the letting go: the leader's log shows the member's
+  ghost dying (`alive=false`) exactly as it should. What went wrong is the respawn. Comparing the same scenario
+  three hours apart on the same pinned save: the run that passed came back at `502.25,1714.95`, where it
+  started and where its partner was standing; the run that failed came back at `703.49,1813.51`, **227 m
+  away**. At that distance the partner's ghost is not spawned at all, and both scenarios need it - one to
+  spawn a fresh drowner (`players[0].ghost`), the other to see the member alive in the party again. The
+  sandbox held only the pinned save in both cases, so this is not the unpinned-save trap; it is the engine's
+  own choice of where to put a player back. Read `ghost=none` plus a distant respawn position before reading
+  anything into a death scenario's failure.
+
+  It was worth ruling out the mod before believing that, because the correlation looked damning: every run
+  before that afternoon's changes came back at ~502,1715 and passed, every run after came back at 703,1813 and
+  failed. Two experiments settled it, and the first was wrong:
+  - `W3T_FACTFIX=off` leaves an overshot fact alone instead of putting it back (`SetFactCorrectForTest`),
+    because `FactsSet` is a remove and an add and that was the obvious suspect for disturbing engine state.
+    It respawned at 703,1813 and failed anyway.
+  - So both working trees were put back to the state before the change - the mod at `bf5ce21~1`, the test
+    scripts stashed - and `member_death` failed there too, at the same coordinates. Not the mod.
+
+  Keep `W3T_FACTFIX` for next time: being able to run any scenario with one half of a change switched off is
+  what turns "it correlates with my change" into an answer in six minutes.
 - **A scenario that does not tidy up hands the next one its mess.** `rider_sync` rode on for as long as it
   ran, leaving a leader mounted forty metres away, and `kill_loot` after it spent its whole duration swinging
   at a copy it could never reach (`hits=0 sent=0`). It returns home, dismounts and stands still after four
