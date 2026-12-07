@@ -33,6 +33,7 @@ with an earlier one.
 | `python run_test.py mounted_fight` | The member rides its horse while the leader's drowner fights it: the drowner must attack (it goes for the horse) and its hits reach the riding member, each swing once. |
 | `python run_test.py member_death` | The member (little health, mortal) is killed by the leader's drowner and respawns from its save as the death screen does: it must be back in the party with its copy of the drowner, without the hits that were aimed at its character meanwhile. |
 | `python run_test.py leader_death` | The leader dies and respawns from its save: the member lets go of its monsters meanwhile, stays in the party and copies the leader's new drowner. |
+| `python run_test.py leader_stall` | The leader shares a drowner, then its whole game falls silent for 8 s (movement, snapshots and presence muted, as a frozen game): the member keeps its copy throughout (`leaderSilences` 1, nothing timed out). Then the leader moves again but names no monster: that copy has to go within the usual 5 s, with no second silence counted - the one quiet is not the other. |
 | `python run_test.py member_combat` | The member fights the leader's (immortal) drowner's copy with real sword swings, Igni, Aard, Axii, Yrden, a bomb and a crossbow bolt: the leader applies the hits and the effects they carry (Axii's confusion and Yrden's slowdown, put on without a hit, too), and throws harmless copies of the bomb and bolt from the member's character. |
 | `python run_test.py sign_visuals` | The member fights the leader's drowner and casts all five signs (after two rounds only Quen, so that the drowner, dazed and slowed by the others, gets to hit the shield): its own Igni and Aard play their effects, and the leader shows each sign at the member's character (Igni's fire, Aard's wave, Axii, Yrden's trap, Quen's shield), with the member's own Yrden range and duration and its Quen's hit bursts. `W3T_OLD_SIGNS=1` ignores the sign fields of the member's snapshots, as from an older version. |
 | `python run_test.py sign_check --bots 1` | One game, no co-op needed: the game's effect definitions and what Igni/Aard do to a drowner (a diagnostic: with a mod that replaces the game's effect list, no status effect takes hold). |
@@ -307,9 +308,31 @@ put it somewhere else.
   - `enemy_moves` (session): the leader's sword bandit dodged 5 times in 5.5 minutes of swings; the member
     needs 8 mirrored and saw 2. Fresh: PASS in 81 s. A monster's tree in a long session, the same family as
     the leshen that will not cast twice; not pinned down further.
-  - `rider_sync` (fresh, in the suite): one put-back of 6.60 m in a single frame as the ride ended (idle
-    animation, own speed 1.6 m/s, 1.5 m off). The re-run had `jumps 0, longest frame 0.31 m`. A real, rare
-    snap in the horse sync, open, not a flake.
+  - `rider_sync` (fresh, in the suite): one 6.60 m step in a single frame as the ride ended. Not the ride: the
+    rider's own STATE lines show the scenario's ending moving it by teleport - 44 m, then 9.4 m, then 7.8 m.
+    Once done it got off and passed, but the scenario keeps calling it until both bots pass, and an unmounted
+    rider asks for its horse: every 5 s it was mounted again (an instant mount puts the player where the
+    horse is) and teleported home again. The first trip home did nothing either, a mounted player not being
+    moved by a teleport. Now it gets off first, goes home once, and stays off. The copy followed each of those
+    moves as it should; it was charged for one because the mod kept only the LAST jump its player's game
+    reported, and a teleport followed a frame later by the 1.5 m step off the horse left `told=1.50` against
+    a 6.6 m follow. `remotePlayer.ws` now keeps the largest jump heard within half a second (and its time, so
+    `toldGapRide` still reads a gap correctly). After both: `jumps 0, longest frame 0.15 m, put back 0`.
+- **A friend's game freezing let the member's monsters loose (2026-12-07).** The second full suite of the day
+  stopped after `link_ping`: in `axii_puppet` the leader's game froze for 6.5 s (nothing in its log between two
+  lines, the scenario's own clock jumping 2.0 -> 9.5, memory and GPU steady), the member's copy of the charmed
+  bandit timed out at 5 s, and the scenario failed and took the session with it. A copy times out so a leader
+  that stopped naming a monster does not leave it standing; a leader whose whole game has stopped is a
+  different thing, like the cutscene that already holds a copy's clock. Telling the two apart took three tries,
+  and `leader_stall` is what showed each of the first two was wrong:
+  - `lastUpdate` keeps moving for a frozen game: the server's periodic full update (opcode 2) sets it on every
+    relay, whatever the player's game is doing.
+  - The movement number keeps moving too: the native client resends the last movement once a second, with a new
+    number, whenever its scripts have been quiet for 750 ms (`SendTransportKeepaliveIfDue`, on its own thread),
+    so a paused or frozen player stays on the server.
+  - What does stop is the rate: a game's own scripts send movement about thirty times a second, standing still or
+    not. `liveAt` is the last time two movement packets came less than 0.3 s apart, and a second without that is
+    a silent leader, whose copies are held (capped at 30 s, as for a scene).
 - **A scenario that does not tidy up hands the next one its mess.** `rider_sync` rode on for as long as it
   ran, leaving a leader mounted forty metres away, and `kill_loot` after it spent its whole duration swinging
   at a copy it could never reach (`hits=0 sent=0`). It returns home, dismounts and stands still after four

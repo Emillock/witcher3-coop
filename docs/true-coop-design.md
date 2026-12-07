@@ -1278,6 +1278,11 @@ scripts, 2026-12-05):
   `activateParents` activates the phase above it - but that is the journal's display state, not the graph's
   position.
 - `CJournalQuestPhase` has no setter of any kind.
+- Nothing else reaches it either (checked 2026-12-07 across every `import` in the game's scripts): the only
+  quest-related ones are the journal classes, `AddQuestLootContainer`/`DeleteQuestLootContainer`,
+  `IsQuestPinType`, `UseInteriorsForQuestMapPins`, `ActivateQuestBonus`, `CQuestScriptedCondition` (a
+  condition the graph calls *into* script) and `CR4QuestDLCMounter` (mounts a DLC's quests at load). None
+  starts, stops or moves a quest.
 
 What *does* move a member's own graph is facts, and those are synced: W3 quest graphs gate most of their
 transitions on fact conditions, so a member working through the same quest advances for its own reasons as the

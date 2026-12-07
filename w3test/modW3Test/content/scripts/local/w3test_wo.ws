@@ -735,6 +735,19 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
         return W3T_PuppetTimeoutMember(bot, client, client.getCoopEnemies(), players[0]);
     }
 
+    if(scenario == "leader_stall")
+    {
+        if(players.Size() < 1)
+        {
+            return false;
+        }
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_LeaderStallLeader(bot, client.getCoopEnemies(), players[0]);
+        }
+        return W3T_LeaderStallMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
     if(scenario == "follow_travel")
     {
         if(players.Size() < 1)
@@ -1196,6 +1209,17 @@ function W3T_RiderSyncRider(bot : W3T_Bot, optional keepRiding : bool) : bool
     {
         bot.scenarioSeenAt = bot.ElapsedS();   // when this scenario began, which the bot's own clock is not
     }
+    // Done: off the horse, then home once. Asking for the horse again here mounted it every five seconds and
+    // teleported it back and forth, and its copy had to follow every one of them.
+    if(bot.scenarioFlag && bot.scenarioCount >= 4 && !keepRiding && !thePlayer.IsUsingHorse())
+    {
+        if(bot.scenarioPos.W != 0 && VecDistance2D(thePlayer.GetWorldPosition(), bot.scenarioPos) > 3.0)
+        {
+            thePlayer.Teleport(bot.scenarioPos);
+            W3T_Log("RIDE done: home to " + W3T_VecStr(bot.scenarioPos));
+        }
+        return true;
+    }
     if(!thePlayer.IsUsingHorse())
     {
         if(bot.ElapsedS() - bot.scenarioTime >= 5.0)
@@ -1220,18 +1244,14 @@ function W3T_RiderSyncRider(bot : W3T_Bot, optional keepRiding : bool) : bool
         return false;
     }
     here = horse.GetWorldPosition();
-    // Enough ridden: get off and stand still, back where it set out. A scenario that leaves its leader
+    // Enough ridden: get off, then (above) stand still back where it set out. A scenario that leaves its leader
     // galloping forty metres away and still mounted hands the next one a fight it cannot reach - kill_loot
-    // spent its whole duration swinging at nothing after this one.
+    // spent its whole duration swinging at nothing after this one. Off first: a mounted player is not moved by
+    // a teleport, which left the first of these 44 m from home.
     if(bot.scenarioFlag && bot.scenarioCount >= 4 && !keepRiding)
     {
-        if(VecDistance2D(here, bot.scenarioPos) > 3.0 && bot.scenarioPos.W != 0)
-        {
-            horse.Teleport(bot.scenarioPos);
-            thePlayer.Teleport(bot.scenarioPos);
-        }
         thePlayer.DismountVehicle(horse, DT_instant);
-        W3T_Log("RIDE done after " + bot.scenarioCount + " legs; off the horse at " + W3T_VecStr(bot.scenarioPos));
+        W3T_Log("RIDE done after " + bot.scenarioCount + " legs; off the horse at " + W3T_VecStr(here));
         return true;
     }
     if(!bot.scenarioFlag)
@@ -2673,7 +2693,8 @@ function W3T_EnemyMovesLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_Re
     monster = (CNewNPC)bot.scenarioEntity;
     W3T_SwingAt(bot, monster);
     W3T_Log("MOVES leader moves=" + coop.movesSeen + " last=" + coop.lastMoveKind + "/" + NameToString(coop.lastMoveAnim)
-        + " task=" + coop.lastMoveTask + " attacks=" + coop.attacksSeen + " dodging=" + monster.IsCurrentlyDodging());
+        + " task=" + coop.lastMoveTask + " attacks=" + coop.attacksSeen + " dodging=" + monster.IsCurrentlyDodging()
+        + " " + W3T_WeaponReport() + " combat=" + thePlayer.IsInCombat() + " state=" + NameToString(thePlayer.GetCurrentStateName()));
     return coop.movesSeen >= 1;
 }
 
@@ -2732,6 +2753,7 @@ function W3T_EnemySpellsLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_R
     }
     monster = (CNewNPC)bot.scenarioEntity;
     W3T_SwingOrKite(bot, monster);
+    W3T_SpellsFromRange(bot, monster, member);
     if(coop.lastAttackTask != "" && StrFindFirst(bot.scenarioText, " " + coop.lastAttackTask + " ") < 0)
     {
         bot.scenarioText += " " + coop.lastAttackTask + " ";
@@ -2774,6 +2796,45 @@ function W3T_SwingOrKite(bot : W3T_Bot, monster : CNewNPC)
     {
         rot.Yaw = VecHeading(monster.GetWorldPosition() - spot);
         thePlayer.TeleportWithRotation(spot, rot);
+    }
+}
+
+// enemy_spells: a leshen beside the member's ghost can swing at it for five minutes and never cast (135 swings, no
+// roots, once). What the member mirrors is the leader's monster's spell, so the leader makes the occasion for one:
+// after 20 s of swings alone the monster is put 12 m from both players, the range its roots are for.
+function W3T_SpellsFromRange(bot : W3T_Bot, monster : CNewNPC, member : r_RemotePlayer)
+{
+    var coop : r_CoopEnemies;
+    var away, spot : Vector;
+
+    coop = theGame.r_getMultiplayerClient().getCoopEnemies();
+    if(!monster || coop.spellSpawns > 0)
+    {
+        return;
+    }
+    if(bot.scenarioSeenAt == 0)
+    {
+        bot.scenarioSeenAt = bot.ElapsedS();
+        return;
+    }
+    if(bot.ElapsedS() - bot.scenarioSeenAt < 20)
+    {
+        return;
+    }
+    bot.scenarioSeenAt = bot.ElapsedS();
+    away = monster.GetWorldPosition() - thePlayer.GetWorldPosition();
+    if(member.ghost)
+    {
+        away += monster.GetWorldPosition() - member.ghost.GetWorldPosition();
+    }
+    if(VecLength2D(away) < 0.1)
+    {
+        away = Vector(1, 0, 0);
+    }
+    if(theGame.GetWorld().NavigationFindSafeSpot(thePlayer.GetWorldPosition() + VecNormalize2D(away) * 12.0, 0.5, 4.0, spot))
+    {
+        monster.Teleport(spot);
+        W3T_Log("SPELLS leader only swings so far (" + coop.attacksSeen + "): its monster put 12 m off at " + W3T_VecStr(spot));
     }
 }
 
@@ -4997,6 +5058,108 @@ function W3T_PuppetTimeoutMember(bot : W3T_Bot, client : r_MultiplayerClient, co
     return bot.scenarioFlag && coop.PuppetCount() == 0 && bot.ElapsedS() - bot.scenarioTime >= 6;
 }
 
+// leader_stall, leader: shares a drowner, then its whole game falls silent for 8 s (no movement, snapshot or presence:
+// a hitch or a loading screen; one of 6.5 s once let a member's copies go), then speaks again; 6 s later it keeps
+// moving but stops naming its monsters, as puppet_timeout's leader does. scenarioCount 2 shared, 3 silent, 4 back,
+// 5 snapshots muted.
+function W3T_LeaderStallLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_RemotePlayer) : bool
+{
+    if(bot.scenarioCount < 2)
+    {
+        W3T_EnemyAttacksLeader(bot, coop, member);
+        if(coop.HostEnemyCount() < 1)
+        {
+            return false;
+        }
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 2;
+        return false;
+    }
+    if(bot.scenarioCount == 2 && bot.ElapsedS() - bot.scenarioTime >= 8 && coop.HostEnemyCount() >= 1)
+    {
+        W3T_Log("STALL leader falls silent for 8 s with " + coop.HostEnemyCount() + " monster(s) shared");
+        coop.muteMove = true;
+        coop.muteHost = true;
+        coop.muteHz = true;
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 3;
+    }
+    else if(bot.scenarioCount == 3 && bot.ElapsedS() - bot.scenarioTime >= 8)
+    {
+        coop.muteMove = false;
+        coop.muteHost = false;
+        coop.muteHz = false;
+        W3T_Log("STALL leader speaks again");
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 4;
+    }
+    else if(bot.scenarioCount == 4 && bot.ElapsedS() - bot.scenarioTime >= 6)
+    {
+        coop.muteHost = true;
+        W3T_Log("STALL leader keeps moving but names no monster");
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 5;
+    }
+    return bot.scenarioCount == 5 && bot.ElapsedS() - bot.scenarioTime >= 20;
+}
+
+// leader_stall, member: keeps its copy through the leader's whole-game silence (counted in leaderSilences, nothing
+// timed out), and lets it go once the leader is speaking but no longer names it - the one silence is not the other.
+// scenarioCount 1 silence seen, 2 the leader back with the copy kept; scenarioValue: timeouts before it.
+function W3T_LeaderStallMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies, leader : r_RemotePlayer) : bool
+{
+    var now : float;
+
+    if(!client.getInParty())
+    {
+        W3T_Log("PARTY join " + leader.username);
+        thePlayer.SetImmortalityMode(AIM_Invulnerable, AIC_Cheat, true);
+        client.joinParty(leader.username);
+        return false;
+    }
+    now = theGame.GetEngineTimeAsSeconds();
+    if(coop.PuppetCount() > 0)
+    {
+        bot.scenarioFlag = true;
+    }
+    W3T_Log("STALL member puppets=" + coop.PuppetCount() + " silences=" + coop.leaderSilences + " timedOut="
+        + coop.puppetsTimedOut + " leaderQuiet=" + FloatToStringPrec(now - leader.liveAt, 2) + " step=" + bot.scenarioCount);
+    if(bot.scenarioCount == 0 && bot.scenarioFlag && coop.leaderSilences >= 1)
+    {
+        bot.scenarioCount = 1;
+        bot.scenarioValue = coop.puppetsTimedOut;
+        bot.scenarioTime = bot.ElapsedS();
+        W3T_Log("STALL member: its leader went silent, copy held");
+    }
+    if(bot.scenarioCount == 1)
+    {
+        if(coop.puppetsTimedOut > (int)bot.scenarioValue || coop.PuppetCount() == 0)
+        {
+            W3T_Log("FAIL the copy went while its leader's whole game was silent, "
+                + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 1) + " s in");
+            W3T_Quit(1);
+            return false;
+        }
+        if(now - leader.liveAt < 0.5)
+        {
+            if(bot.ElapsedS() - bot.scenarioTime < 5)
+            {
+                W3T_Log("FAIL the silence held for only " + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 1)
+                    + " s, not past the 5 s a copy is given: nothing was shown");
+                W3T_Quit(1);
+                return false;
+            }
+            W3T_Log("STALL member: copy kept through " + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 1)
+                + " s of silence");
+            bot.scenarioCount = 2;
+        }
+        return false;
+    }
+    // the leader moving and naming nothing: that copy has to go, and no second silence counted for it
+    return bot.scenarioCount == 2 && coop.PuppetCount() == 0 && coop.puppetsTimedOut > (int)bot.scenarioValue
+        && coop.leaderSilences == 1;
+}
+
 // follow_travel: the nearest signpost of this world at least minDist away (W = 0 if none)
 function W3T_FarSignpost(minDist : float, out label : string) : Vector
 {
@@ -5153,10 +5316,32 @@ function W3T_VersionCheck(bot : W3T_Bot, coop : r_CoopEnemies, leader : bool) : 
         && coop.silenceWarnings - (int)bot.scenarioVec.X >= 1;
 }
 
+// why a drowner beside the member's horse stops swinging (once it stood 1.5 m off it for four minutes)
+function W3T_MountedMonsterReport(npc : CNewNPC, member : r_RemotePlayer) : string
+{
+    var s : string;
+
+    if(!npc)
+    {
+        return "";
+    }
+    s = " state=" + NameToString(npc.GetCurrentStateName()) + " combat=" + npc.IsInCombat()
+        + " attacking=" + npc.IsAttacking() + " stance=" + npc.GetCurrentStance();
+    if(member.horse)
+    {
+        s += " horseDist=" + FloatToStringPrec(VecDistance(npc.GetWorldPosition(), member.horse.GetWorldPosition()), 2)
+            + " horseAlive=" + member.horse.IsAlive() + " toHorse=" + npc.GetAttitude(member.horse);
+    }
+    return s;
+}
+
 // mounted_fight, leader: once the member sits on its horse, the drowner of enemy_attacks goes for it. Passes once two
 // of its hits on the mounted member were captured.
 function W3T_MountedLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_RemotePlayer) : bool
 {
+    var npc : CNewNPC;
+    var spot : Vector;
+
     if(!member.ghost)
     {
         return false;
@@ -5190,7 +5375,31 @@ function W3T_MountedLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_Remot
             ((CNewNPC)bot.scenarioEntity).SignalGameplayEventParamObject('ForceTarget', member.ghost);
         }
     }
-    W3T_Log("MOUNTED leader memberMounted=" + member.isMounted + " target=" + ((CNewNPC)bot.scenarioEntity).GetTarget() + " hurtsCaptured=" + coop.hurtsCaptured + " horseHits=" + coop.horseHitsSeen + " merged=" + coop.hurtsMerged);
+    // A drowner once stood 1.5 m from the horse for four minutes after its first swing, its target right and no
+    // second attack. After 10 s without one it is given the horse again from 4 m off, logged with its state.
+    npc = (CNewNPC)bot.scenarioEntity;
+    if(bot.scenarioCount >= 1 && member.isMounted && member.horse && npc)
+    {
+        if((int)bot.scenarioValue != coop.attacksSeen || bot.scenarioSeenAt == 0)
+        {
+            bot.scenarioValue = coop.attacksSeen;
+            bot.scenarioSeenAt = bot.ElapsedS();
+        }
+        else if(bot.ElapsedS() - bot.scenarioSeenAt > 10)
+        {
+            bot.scenarioSeenAt = bot.ElapsedS();
+            W3T_Log("MOUNTED leader its drowner went 10 s without a swing" + W3T_MountedMonsterReport(npc, member)
+                + "; given the horse again from 4 m");
+            if(theGame.GetWorld().NavigationFindSafeSpot(member.horse.GetWorldPosition()
+                + VecNormalize2D(npc.GetWorldPosition() - member.horse.GetWorldPosition()) * 4.0, 0.5, 2.0, spot))
+            {
+                npc.Teleport(spot);
+            }
+            npc.SignalGameplayEventParamObject('ForceTarget', member.horse);
+        }
+    }
+    W3T_Log("MOUNTED leader memberMounted=" + member.isMounted + " target=" + ((CNewNPC)bot.scenarioEntity).GetTarget() + " hurtsCaptured=" + coop.hurtsCaptured + " horseHits=" + coop.horseHitsSeen + " merged=" + coop.hurtsMerged
+        + W3T_MountedMonsterReport((CNewNPC)bot.scenarioEntity, member));
     return bot.scenarioCount >= 1 && coop.hurtsCaptured >= 2;
 }
 
@@ -5944,6 +6153,28 @@ function W3T_SoundReport(npc : CNewNPC) : string
         + " canHitAnim=" + npc.CanPlayHitAnim();
 }
 
+// what this Geralt fights with: a member hitting softer late in a session was the open question
+function W3T_WeaponReport() : string
+{
+    var id : SItemUniqueId;
+    var kind : string;
+
+    switch(thePlayer.GetCurrentMeleeWeaponType())
+    {
+        case PW_Steel: kind = "steel"; break;
+        case PW_Silver: kind = "silver"; break;
+        case PW_Fists: kind = "fists"; break;
+        default: kind = "none";
+    }
+    id = thePlayer.inv.GetCurrentlyHeldSword();
+    if(!thePlayer.inv.IsIdValid(id))
+    {
+        return "weapon=" + kind + " held=nothing";
+    }
+    return "weapon=" + kind + " held=" + NameToString(thePlayer.inv.GetItemName(id)) + " dur="
+        + FloatToStringPrec(thePlayer.inv.GetItemDurabilityRatio(id), 2);
+}
+
 // kill_loot, leader: a monster the member kills in its own world; what its death leaves behind in this one
 function W3T_KillLootLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_RemotePlayer) : bool
 {
@@ -6016,7 +6247,7 @@ function W3T_KillLootMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : 
         bot.scenarioCount = W3T_MyItemCount();   // what this player carried before the kill
         W3T_SwingOrKite(bot, puppet);
         W3T_Log("LOOT member fighting hp=" + FloatToStringPrec(puppet.GetHealthPercents(), 2)
-            + " max=" + FloatToStringPrec(puppet.GetMaxHealth(), 0) + " sent=" + coop.hitsSent + " submersion="
+            + " max=" + FloatToStringPrec(puppet.GetMaxHealth(), 0) + " " + W3T_WeaponReport() + " sent=" + coop.hitsSent + " submersion="
             + FloatToStringPrec(theGame.GetWorld().GetWaterLevel(bot.scenarioVec, true) - bot.scenarioVec.Z, 2));
         return false;
     }
