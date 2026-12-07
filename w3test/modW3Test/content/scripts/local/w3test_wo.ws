@@ -5969,7 +5969,7 @@ function W3T_KillLootLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_Remo
             W3T_LookAt(bot.scenarioVec);
         }
         W3T_Log("LOOT leader alive hp=" + FloatToStringPrec(monster.GetHealthPercents(), 2)
-            + " hits=" + coop.hitsApplied + " carries=" + W3T_ActorItems(monster) + " submersion="
+            + " max=" + FloatToStringPrec(monster.GetMaxHealth(), 0) + " hits=" + coop.hitsApplied + " carries=" + W3T_ActorItems(monster) + " submersion="
             + FloatToStringPrec(theGame.GetWorld().GetWaterLevel(bot.scenarioVec, true) - bot.scenarioVec.Z, 2));
         return false;
     }
@@ -6016,7 +6016,7 @@ function W3T_KillLootMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : 
         bot.scenarioCount = W3T_MyItemCount();   // what this player carried before the kill
         W3T_SwingOrKite(bot, puppet);
         W3T_Log("LOOT member fighting hp=" + FloatToStringPrec(puppet.GetHealthPercents(), 2)
-            + " sent=" + coop.hitsSent + " submersion="
+            + " max=" + FloatToStringPrec(puppet.GetMaxHealth(), 0) + " sent=" + coop.hitsSent + " submersion="
             + FloatToStringPrec(theGame.GetWorld().GetWaterLevel(bot.scenarioVec, true) - bot.scenarioVec.Z, 2));
         return false;
     }

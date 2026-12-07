@@ -270,10 +270,18 @@ put it somewhere else.
   three hours apart on the same pinned save: the run that passed came back at `502.25,1714.95`, where it
   started and where its partner was standing; the run that failed came back at `703.49,1813.51`, **227 m
   away**. At that distance the partner's ghost is not spawned at all, and both scenarios need it - one to
-  spawn a fresh drowner (`players[0].ghost`), the other to see the member alive in the party again. The
-  sandbox held only the pinned save in both cases, so this is not the unpinned-save trap; it is the engine's
-  own choice of where to put a player back. Read `ghost=none` plus a distant respawn position before reading
-  anything into a death scenario's failure.
+  spawn a fresh drowner (`players[0].ghost`), the other to see the member alive in the party again. Read
+  `ghost=none` plus a distant respawn position before reading anything into a death scenario's failure.
+
+  **The cause (2026-12-07): the death screen's reload was the one load that was never pinned.** The test
+  answered it as the game's own button does, `LoadLastGameInit(true)`, which loads whatever the engine takes as
+  the last save. `703.49,1813.51` is not a respawn point: it is, to the centimetre, where the 11-09 suite runs
+  spawned when they loaded "the newest save" before saves were pinned - the owner's own checkpoint. So the
+  reload reached past the sandbox, which held only the pinned save, to a save outside it. How the engine finds
+  it from a sandbox is not known, nor why it sometimes picked the pin instead (the afternoon run that passed);
+  neither matters now, because `W3T_RespawnFromDeath` in `w3test.ws` reloads the pinned save by name, as the
+  main menu does, and only falls back to the button's behaviour on an unpinned run. Afterwards: both
+  scenarios PASS (94 s, 107 s), the member back at `500.68,1714.47`, beside where it died.
 
   It was worth ruling out the mod before believing that, because the correlation looked damning: every run
   before that afternoon's changes came back at ~502,1715 and passed, every run after came back at 703,1813 and
@@ -282,10 +290,26 @@ put it somewhere else.
     because `FactsSet` is a remove and an add and that was the obvious suspect for disturbing engine state.
     It respawned at 703,1813 and failed anyway.
   - So both working trees were put back to the state before the change - the mod at `bf5ce21~1`, the test
-    scripts stashed - and `member_death` failed there too, at the same coordinates. Not the mod.
+    scripts stashed - and `member_death` failed there too, at the same coordinates. Not the mod. (Right, but
+    the note that first stood here, "the engine's own choice of where to put a player back", was not: the
+    sandbox holding one save made the unpinned-save trap look ruled out, and it was that trap by another door.)
 
   Keep `W3T_FACTFIX` for next time: being able to run any scenario with one half of a change switched off is
   what turns "it correlates with my change" into an answer in six minutes.
+- **The first suite after that fix: 56/59 (2026-12-07), every quest, cutscene, dialogue, reward and death
+  scenario passing.** The three that did not, each passed in a fresh game straight after, and why:
+  - `kill_loot` (session): the first drowner's loot roll came out empty, so the test sent for a second, and in
+    the long session the member's hits took about 10% each instead of about 50%; the clock ran out at 8%.
+    The forwarded damage was faithful (both games read 0.90, 0.79, ...): the member's own game hit softer.
+    Forced in a fresh game, the second drowner has the same 882 health and dies in the same 2 hits, so it is
+    state the member's Geralt built up over the 26 scenarios before, not how a second copy is made. Which
+    state is not pinned down. The `max=` on both sides' LOOT lines is there to tell the two apart next time.
+  - `enemy_moves` (session): the leader's sword bandit dodged 5 times in 5.5 minutes of swings; the member
+    needs 8 mirrored and saw 2. Fresh: PASS in 81 s. A monster's tree in a long session, the same family as
+    the leshen that will not cast twice; not pinned down further.
+  - `rider_sync` (fresh, in the suite): one put-back of 6.60 m in a single frame as the ride ended (idle
+    animation, own speed 1.6 m/s, 1.5 m off). The re-run had `jumps 0, longest frame 0.31 m`. A real, rare
+    snap in the horse sync, open, not a flake.
 - **A scenario that does not tidy up hands the next one its mess.** `rider_sync` rode on for as long as it
   ran, leaving a leader mounted forty metres away, and `kill_loot` after it spent its whole duration swinging
   at a copy it could never reach (`hits=0 sent=0`). It returns home, dismounts and stands still after four

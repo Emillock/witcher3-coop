@@ -232,12 +232,10 @@ function OnConfigUI()
             W3T_Log("MENU " + NameToString(GetMenuName()) + " opened by itself -> closed, the take goes on");
             CloseMenu();
         }
-        // it pauses the game, the bot's loop too: respawn as its button does (loads the last save)
+        // it pauses the game, the bot's loop too: respawn as its button does
         if(GetMenuName() == 'DeathScreenMenu')
         {
-            W3T_Log("MENU death screen -> respawn from the last save");
-            theGame.SetIsRespawningInLastCheckpoint();
-            theGame.LoadLastGameInit(true);
+            W3T_RespawnFromDeath();
         }
     }
 }
@@ -349,6 +347,33 @@ function OnConfigUI()
             OnCallSelectItem(ids[0]);
         }
     }
+}
+
+// The button's own "last save" is the engine's pick, and from a sandbox that was the owner's newest checkpoint
+// (703.49,1813.51) rather than the pinned save: the dead bot woke 227 m away. A pinned run respawns from its pin.
+function W3T_RespawnFromDeath()
+{
+    var saves : array<SSavegameInfo>;
+    var wanted : string;
+    var i : int;
+
+    theGame.SetIsRespawningInLastCheckpoint();
+    wanted = W3T_GetEnv("W3T_SAVE");
+    if(wanted != "")
+    {
+        theGame.ListSavedGames(saves);
+        for(i = 0; i < saves.Size(); i += 1)
+        {
+            if(StrFindFirst(saves[i].filename, wanted) >= 0)
+            {
+                W3T_Log("MENU death screen -> respawn from the pinned save " + saves[i].filename);
+                theGame.LoadGameInit(saves[i], true);
+                return;
+            }
+        }
+    }
+    W3T_Log("MENU death screen -> respawn from the last save");
+    theGame.LoadLastGameInit(true);
 }
 
 @wrapMethod(CR4CommonMainMenuBase)
