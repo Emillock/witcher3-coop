@@ -348,6 +348,17 @@ put it somewhere else.
     `timedOut=0` - no copy timed out, they were all dropped at once. The same rule cut every cutscene hold
     short at 8 s. It now waits for the same 30 s while the leader is in a scene or its game has stopped
     (`LeaderHeld`), and the test's silence is 12 s, so every run crosses the 8 s line instead of racing it.
+- **The suite after that: 60/61, and the one was the river** (2026-12-07). `ride_stall`'s imitated loading screen
+  puts the rider back where its silence began; this time that was the riverbank at 479,1719, the pair landed
+  1.6 m further north and the horse slid in (height 4.4 to -2.7 in 2.5 s, hardly moving sideways) and threw its
+  rider. The rider is in no party in that scenario (`role=0`), so nothing of the mod moved it. What followed was
+  the harness: each "mount" from the water called the horse from somewhere far off and an instant mount puts the
+  rider where its horse is - -492,1968, then -1464,2200, then -1023,1306 - until the minute ran out. A rider off
+  its horse in the water or 40 m from home is now put back home first, as a player would swim ashore, and the
+  minute counts from when it last rode rather than from the scenario's start. Rerunning the ride scenarios then
+  showed `rider_sync` had a race of its own, made by the morning's teardown fix: its watcher needs three passing
+  checks in a row and only checks a rider on a horse, and a run of short legs crossed the 40 m two checks before
+  the rider got off for good (45.8 m, 47.6 m, then off). The watcher now keeps a pass it has measured.
 - **A scenario that does not tidy up hands the next one its mess.** `rider_sync` rode on for as long as it
   ran, leaving a leader mounted forty metres away, and `kill_loot` after it spent its whole duration swinging
   at a copy it could never reach (`hits=0 sent=0`). It returns home, dismounts and stands still after four

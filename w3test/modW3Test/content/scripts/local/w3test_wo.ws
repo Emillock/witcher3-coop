@@ -1241,6 +1241,16 @@ function W3T_RiderSyncRider(bot : W3T_Bot, optional keepRiding : bool) : bool
     }
     if(!thePlayer.IsUsingHorse())
     {
+        // Thrown into the river (ride_stall put a horse back onto a bank's edge and it slid in): a horse called
+        // from the water came from hundreds of metres off and took the rider there, four times over. Ashore
+        // first, at home, as a player would swim back.
+        if(bot.scenarioPos.W != 0 && (thePlayer.IsSwimming()
+            || VecDistance2D(thePlayer.GetWorldPosition(), bot.scenarioPos) > 40.0))
+        {
+            W3T_Log("RIDE off the horse in the water or far off, at " + W3T_VecStr(thePlayer.GetWorldPosition())
+                + ": home to " + W3T_VecStr(bot.scenarioPos));
+            thePlayer.Teleport(bot.scenarioPos);
+        }
         if(bot.ElapsedS() - bot.scenarioTime >= 5.0)
         {
             bot.scenarioTime = bot.ElapsedS();
@@ -1249,14 +1259,15 @@ function W3T_RiderSyncRider(bot : W3T_Bot, optional keepRiding : bool) : bool
         }
         // A minute of asking is not a horse that will come. Where another scenario has left the player far
         // outside the world the save opens in, nothing about riding can be measured, and saying so beats
-        // waiting out the duration in silence.
-        if(bot.ElapsedS() - bot.scenarioSeenAt > 60.0)
+        // waiting out the duration in silence. (A minute since it last rode, not since the scenario began.)
+        if(bot.ElapsedS() - MaxF(bot.scenarioSeenAt, bot.scenarioFarSince) > 60.0)
         {
             W3T_FailScenario("the rider never got onto a horse within a minute, at "
                 + W3T_VecStr(thePlayer.GetWorldPosition()));
         }
         return false;
     }
+    bot.scenarioFarSince = bot.ElapsedS();   // riding now
     horse = thePlayer.GetHorseCurrentlyMounted();
     if(!horse)
     {
@@ -1380,6 +1391,12 @@ function W3T_RiderSyncWatcher(bot : W3T_Bot, peer : r_RemotePlayer) : bool
     var rot : EulerAngles;
     var gap : float;
 
+    // measured while it rode: the rider getting off once its legs are done takes nothing back (a run whose copy
+    // crossed 40 m two checks before the rider got off never passed, three in a row being needed)
+    if(bot.scenarioCount == 1)
+    {
+        return true;
+    }
     if(!peer.ghost || !peer.isMounted || !peer.horse)
     {
         return false;
@@ -1447,7 +1464,12 @@ function W3T_RiderSyncWatcher(bot : W3T_Bot, peer : r_RemotePlayer) : bool
             + FloatToStringPrec(peer.horseSpeed, 1) + " m/s");
         return false;
     }
-    return bot.scenarioValue >= 40.0;
+    if(bot.scenarioValue >= 40.0)
+    {
+        bot.scenarioCount = 1;
+        return true;
+    }
+    return false;
 }
 
 // ride_stall, the rider: rides as rider_sync's rider does, and now and then its game stops speaking for as long
