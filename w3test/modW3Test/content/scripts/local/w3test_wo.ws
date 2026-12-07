@@ -47,6 +47,7 @@ function W3T_EndScenario(bot : W3T_Bot)
     coop.muteHost = false;
     coop.muteMove = false;
     coop.muteWoClock = false;
+    coop.SetJournalMirrorForTest(true);
     coop.ResetDiagnostics();
     // riding someone, or sat on a horse, would be carried into the next scenario: a passenger with its
     // collisions off and its input ignored made horse_ride fail right after ride_along
@@ -134,6 +135,10 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
     {
         return W3T_GwentSelfTest(bot);
     }
+    if(scenario == "quest_probe")
+    {
+        return W3T_QuestProbe(bot);
+    }
 
 
     players = client.getPlayers();
@@ -197,6 +202,20 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
             return false;
         }
         return W3T_SideQuestMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
+    // no ghosts check: the member is not in the party for the first half
+    if(scenario == "quest_graph")
+    {
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_GraphLeader(bot, client.getCoopEnemies());
+        }
+        if(players.Size() < 1)
+        {
+            return false;
+        }
+        return W3T_GraphMember(bot, client, client.getCoopEnemies(), players[0]);
     }
 
     if(scenario == "scene_safe")
@@ -2705,6 +2724,7 @@ function W3T_SwingAt(bot : W3T_Bot, monster : CNewNPC)
     var spot : Vector;
     var rot : EulerAngles;
     var reach : float;
+    var want : EPlayerWeapon;
 
     W3T_LookAt(monster.GetWorldPosition());
     if(bot.ElapsedS() - bot.scenarioTime < 2)
@@ -2718,6 +2738,20 @@ function W3T_SwingAt(bot : W3T_Bot, monster : CNewNPC)
         spot = monster.GetWorldPosition() + VecNormalize(thePlayer.GetWorldPosition() - monster.GetWorldPosition()) * reach;
         rot.Yaw = VecHeading(monster.GetWorldPosition() - spot);
         thePlayer.TeleportWithRotation(spot, rot);
+    }
+    // the weapon a player would draw against it (W3T_WEAPON=fists|steel forces one, to measure what each does)
+    want = thePlayer.GetMostConvenientMeleeWeapon(monster);
+    if(W3T_GetEnv("W3T_WEAPON") == "fists")
+    {
+        want = PW_Fists;
+    }
+    else if(W3T_GetEnv("W3T_WEAPON") == "steel")
+    {
+        want = PW_Steel;
+    }
+    if(thePlayer.GetCurrentMeleeWeaponType() != want)
+    {
+        thePlayer.OnEquipMeleeWeapon(want, true);
     }
     thePlayer.GoToCombatIfNeeded(monster);
     thePlayer.SetupCombatAction(EBAT_LightAttack, BS_Pressed);
@@ -5058,8 +5092,9 @@ function W3T_PuppetTimeoutMember(bot : W3T_Bot, client : r_MultiplayerClient, co
     return bot.scenarioFlag && coop.PuppetCount() == 0 && bot.ElapsedS() - bot.scenarioTime >= 6;
 }
 
-// leader_stall, leader: shares a drowner, then its whole game falls silent for 8 s (no movement, snapshot or presence:
-// a hitch or a loading screen; one of 6.5 s once let a member's copies go), then speaks again; 6 s later it keeps
+// leader_stall, leader: shares a drowner, then its whole game falls silent for 12 s (no movement, snapshot or presence:
+// a hitch or a loading screen; one of 6.5 s once let a member's copies go, and anything past 8 s still did - the
+// member's own 8 s without a snapshot - until 2026-12-07), then speaks again; 6 s later it keeps
 // moving but stops naming its monsters, as puppet_timeout's leader does. scenarioCount 2 shared, 3 silent, 4 back,
 // 5 snapshots muted.
 function W3T_LeaderStallLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_RemotePlayer) : bool
@@ -5077,14 +5112,14 @@ function W3T_LeaderStallLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_R
     }
     if(bot.scenarioCount == 2 && bot.ElapsedS() - bot.scenarioTime >= 8 && coop.HostEnemyCount() >= 1)
     {
-        W3T_Log("STALL leader falls silent for 8 s with " + coop.HostEnemyCount() + " monster(s) shared");
+        W3T_Log("STALL leader falls silent for 12 s with " + coop.HostEnemyCount() + " monster(s) shared");
         coop.muteMove = true;
         coop.muteHost = true;
         coop.muteHz = true;
         bot.scenarioTime = bot.ElapsedS();
         bot.scenarioCount = 3;
     }
-    else if(bot.scenarioCount == 3 && bot.ElapsedS() - bot.scenarioTime >= 8)
+    else if(bot.scenarioCount == 3 && bot.ElapsedS() - bot.scenarioTime >= 12)
     {
         coop.muteMove = false;
         coop.muteHost = false;
@@ -8855,4 +8890,423 @@ function W3T_ReportExtra(bot : W3T_Bot)
         + " carried=" + FloatToStringPrec(coop.puppetStep, 1)
         + " animated=" + FloatToStringPrec(coop.puppetAnimStep, 1) + " standing=" + coop.bodiesLeftStanding
         + " laidDown=" + coop.puppetsLaidDown + " lastError=" + coop.lastError);
+}
+
+// quest_probe (one game): which quest steps does the game's own quest graph take on a fact alone? Lists the save's
+// quests, then sets each fact of W3T_PROBE_FACTS (comma separated) in turn and logs every journal entry that changes
+// in the 5 s after it. Nothing but the quest graph moves the journal in this game.
+function W3T_QuestProbe(bot : W3T_Bot) : bool
+{
+    var facts : array<string>;
+    var fact, left, right : string;
+    var value : int;
+
+    if(bot.scenarioCount == 2)
+    {
+        return true;
+    }
+    if(bot.scenarioCount == 0)
+    {
+        if(bot.ElapsedS() < 8.0)
+        {
+            return false;
+        }
+        W3T_ProbeSnapshot(bot);
+        W3T_ProbeList(bot);
+        bot.scenarioCount = 1;
+        bot.scenarioStep = 0;
+        bot.scenarioTime = bot.ElapsedS();
+        return false;
+    }
+    if(bot.ElapsedS() - bot.scenarioTime < 5.0)
+    {
+        return false;
+    }
+    bot.scenarioTime = bot.ElapsedS();
+    facts = W3T_Split(W3T_GetEnv("W3T_PROBE_FACTS"), ",");
+    if(bot.scenarioStep > 0)
+    {
+        W3T_ProbeDiff(bot, facts[bot.scenarioStep - 1]);
+    }
+    if(bot.scenarioStep >= facts.Size())
+    {
+        W3T_Log("PROBE done, " + facts.Size() + " facts tried");
+        bot.scenarioCount = 2;
+        return true;
+    }
+    fact = facts[bot.scenarioStep];
+    bot.scenarioStep += 1;
+    value = 1;
+    if(StrSplitFirst(fact, "=", left, right))
+    {
+        fact = left;
+        value = StringToInt(right, 1);
+    }
+    if(FactsQuerySum(fact) > 0)
+    {
+        W3T_Log("PROBE " + fact + " is already " + FactsQuerySum(fact) + ", not set");
+        return false;
+    }
+    FactsAdd(fact, value, -1);
+    W3T_Log("PROBE set " + fact + " = " + FactsQuerySum(fact));
+    return false;
+}
+
+function W3T_ProbeName(journalEntry : CJournalBase) : string
+{
+    var journalQuest : CJournalQuest;
+    var objective : CJournalQuestObjective;
+
+    journalQuest = (CJournalQuest)journalEntry;
+    if(journalQuest)
+    {
+        return "quest '" + GetLocStringById(journalQuest.GetTitleStringId()) + "' (" + W3T_QuestKindStr(journalQuest) + ")";
+    }
+    objective = (CJournalQuestObjective)journalEntry;
+    if(objective)
+    {
+        return "objective '" + GetLocStringById(objective.GetTitleStringId()) + "' of '"
+            + GetLocStringById(objective.GetParentQuest().GetTitleStringId()) + "' tag=" + NameToString(objective.GetUniqueScriptTag());
+    }
+    return "entry " + NameToString(journalEntry.GetUniqueScriptTag());
+}
+
+function W3T_ProbeSnapshot(bot : W3T_Bot)
+{
+    var manager : CWitcherJournalManager;
+    var quests, phases, objectives : array<CJournalBase>;
+    var i, j, k : int;
+
+    manager = theGame.GetJournalManager();
+    bot.probeEntries.Clear();
+    bot.probeStatus.Clear();
+    manager.GetActivatedOfType('CJournalQuest', quests);
+    for(i = 0; i < quests.Size(); i += 1)
+    {
+        bot.probeEntries.PushBack(quests[i]);
+        bot.probeStatus.PushBack((int)manager.GetEntryStatus(quests[i]));
+        phases.Clear();
+        manager.GetAllChildren(quests[i], phases);
+        for(j = 0; j < phases.Size(); j += 1)
+        {
+            objectives.Clear();
+            manager.GetAllChildren(phases[j], objectives);
+            for(k = 0; k < objectives.Size(); k += 1)
+            {
+                if((CJournalQuestObjective)objectives[k])
+                {
+                    bot.probeEntries.PushBack(objectives[k]);
+                    bot.probeStatus.PushBack((int)manager.GetEntryStatus(objectives[k]));
+                }
+            }
+        }
+    }
+}
+
+// the save's active quests and their active objectives
+function W3T_ProbeList(bot : W3T_Bot)
+{
+    var i, quests : int;
+
+    for(i = 0; i < bot.probeEntries.Size(); i += 1)
+    {
+        if(bot.probeStatus[i] != (int)JS_Active)
+        {
+            continue;
+        }
+        if((CJournalQuest)bot.probeEntries[i])
+        {
+            quests += 1;
+        }
+        W3T_Log("PROBE active " + W3T_ProbeName(bot.probeEntries[i]));
+    }
+    W3T_Log("PROBE " + quests + " active quests, " + bot.probeEntries.Size() + " entries");
+    W3T_ProbeTagTrip();
+}
+
+// W3T_PROBE_TAG: every journal entry whose tag holds this text is taken through the round trip a synced tag makes
+// (NameToString, then WO_ToName: the client's own string-to-name, the same path WO_NameAt takes on the far side)
+function W3T_ProbeTagTrip()
+{
+    var manager : CWitcherJournalManager;
+    var all : array<CJournalBase>;
+    var wanted, text, back : string;
+    var tag, trip : name;
+    var coop : r_CoopEnemies;
+    var i : int;
+
+    wanted = W3T_GetEnv("W3T_PROBE_TAG");
+    if(wanted == "")
+    {
+        return;
+    }
+    coop = theGame.r_getMultiplayerClient().getCoopEnemies();
+    manager = theGame.GetJournalManager();
+    manager.GetActivatedOfType('CJournalQuestObjective', all);
+    W3T_Log("PROBE tag trip: " + all.Size() + " activated objectives");
+    for(i = 0; i < all.Size(); i += 1)
+    {
+        tag = all[i].GetUniqueScriptTag();
+        text = NameToString(tag);
+        if(StrFindFirst(text, wanted) < 0)
+        {
+            continue;
+        }
+        trip = WO_ToName(text);
+        back = NameToString(trip);
+        W3T_Log("PROBE tag trip len=" + StrLen(text) + "/" + StrLen(back) + " sameName=" + (trip == tag) + " sameText=" + (back == text)
+            + " found=" + coop.JournalStatusOf(trip) + " own=" + coop.JournalStatusOf(tag) + " text=" + text);
+    }
+}
+
+function W3T_ProbeDiff(bot : W3T_Bot, cause : string)
+{
+    var oldEntries : array<CJournalBase>;
+    var oldStatus : array<int>;
+    var i, at, changes : int;
+
+    for(i = 0; i < bot.probeEntries.Size(); i += 1)
+    {
+        oldEntries.PushBack(bot.probeEntries[i]);
+        oldStatus.PushBack(bot.probeStatus[i]);
+    }
+    W3T_ProbeSnapshot(bot);
+    for(i = 0; i < bot.probeEntries.Size(); i += 1)
+    {
+        at = oldEntries.FindFirst(bot.probeEntries[i]);
+        if(at < 0)
+        {
+            changes += 1;
+            W3T_Log("PROBE after " + cause + ": new " + W3T_ProbeName(bot.probeEntries[i]) + " status=" + bot.probeStatus[i]);
+        }
+        else if(oldStatus[at] != bot.probeStatus[i])
+        {
+            changes += 1;
+            W3T_Log("PROBE after " + cause + ": " + W3T_ProbeName(bot.probeEntries[i]) + " " + oldStatus[at] + " -> "
+                + bot.probeStatus[i]);
+        }
+    }
+    W3T_Log("PROBE after " + cause + ": " + changes + " changes");
+}
+
+// quest_graph: quest steps the game's own quest graph takes, played in the leader's world while the member is not yet
+// in the party, and then the member joining mid-quest. The member takes nothing from the leader's journal here
+// (SetJournalMirrorForTest), so the only thing that can bring its journal to the leader's is its own quest graph
+// running on the facts it is sent. The steps were found on the test save with quest_probe: one on the main line
+// (q302_whoreson_found closes the Whoreson Junior leads and opens the next quest) and one in a contract
+// (mh301_initial_talk finishes "Talk to Hans" and starts the investigation). W3T_GRAPH_FACT and W3T_GRAPH_TAG
+// (|-separated) replace them.
+function W3T_GraphFacts() : array<string>
+{
+    var text : string;
+
+    text = W3T_GetEnv("W3T_GRAPH_FACT");
+    if(text == "")
+    {
+        text = "q302_whoreson_found|mh301_initial_talk";
+    }
+    return W3T_Split(text, "|");
+}
+
+function W3T_GraphTags() : array<string>
+{
+    var text : string;
+
+    text = W3T_GetEnv("W3T_GRAPH_TAG");
+    if(text == "")
+    {
+        text = "Visit Whoreson's house 64DDA828-4414C28A-DDBDFBA3-F961F7F9|Talk to Hans 2D2503F4-455A9A22-27E8F788-4B5DC001";
+    }
+    return W3T_Split(text, "|");
+}
+
+// "tag=status ..." for the step objectives
+function W3T_GraphStatuses(coop : r_CoopEnemies) : string
+{
+    var tags : array<string>;
+    var text : string;
+    var i : int;
+
+    tags = W3T_GraphTags();
+    for(i = 0; i < tags.Size(); i += 1)
+    {
+        text += " " + StrLeft(tags[i], 24) + "=" + coop.JournalStatusOf(WO_ToName(tags[i]));
+    }
+    return text;
+}
+
+function W3T_GraphMoved(bot : W3T_Bot, coop : r_CoopEnemies) : int
+{
+    var tags : array<string>;
+    var i, moved : int;
+
+    tags = W3T_GraphTags();
+    for(i = 0; i < tags.Size() && i < bot.scenarioBones.Size(); i += 1)
+    {
+        if(coop.JournalStatusOf(WO_ToName(tags[i])) != bot.scenarioBones[i])
+        {
+            moved += 1;
+        }
+    }
+    return moved;
+}
+
+function W3T_GraphRemember(bot : W3T_Bot, coop : r_CoopEnemies)
+{
+    var tags : array<string>;
+    var i : int;
+
+    tags = W3T_GraphTags();
+    bot.scenarioBones.Clear();
+    for(i = 0; i < tags.Size(); i += 1)
+    {
+        bot.scenarioBones.PushBack(coop.JournalStatusOf(WO_ToName(tags[i])));
+    }
+}
+
+function W3T_GraphLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
+{
+    var facts : array<string>;
+    var i : int;
+
+    facts = W3T_GraphFacts();
+    if(bot.scenarioCount == 0)
+    {
+        if(bot.ElapsedS() < 8.0)
+        {
+            return false;
+        }
+        for(i = 0; i < facts.Size(); i += 1)
+        {
+            if(FactsQuerySum(facts[i]) > 0)
+            {
+                W3T_Log("FAIL " + facts[i] + " is already " + FactsQuerySum(facts[i]) + " on this save, so the step was taken before");
+                W3T_Quit(2);
+                return false;
+            }
+        }
+        W3T_GraphRemember(bot, coop);
+        W3T_Log("GRAPH leader before:" + W3T_GraphStatuses(coop));
+        for(i = 0; i < facts.Size(); i += 1)
+        {
+            FactsAdd(facts[i], 1, -1);
+        }
+        W3T_Log("GRAPH leader set " + facts.Size() + " facts");
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 1;
+        return false;
+    }
+    if(bot.scenarioCount == 1)
+    {
+        if(W3T_GraphMoved(bot, coop) == bot.scenarioBones.Size())
+        {
+            W3T_Log("GRAPH leader's own quest graph took every step " + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 1)
+                + " s after the facts:" + W3T_GraphStatuses(coop));
+            bot.scenarioCount = 2;
+            bot.scenarioTime = bot.ElapsedS();
+        }
+        else if(bot.ElapsedS() - bot.scenarioTime > 20.0)
+        {
+            W3T_Log("FAIL the leader's quest graph did not take every step:" + W3T_GraphStatuses(coop));
+            W3T_Quit(2);
+        }
+        return false;
+    }
+    if(bot.ElapsedS() - bot.scenarioActAt >= 2.0)
+    {
+        bot.scenarioActAt = bot.ElapsedS();
+        W3T_Log("GRAPH leader role=" + coop.GetRole() + W3T_GraphStatuses(coop));
+    }
+    return bot.ElapsedS() - bot.scenarioTime > 60.0;
+}
+
+function W3T_GraphMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies, leader : r_RemotePlayer) : bool
+{
+    var facts, tags : array<string>;
+    var heardTag : name;
+    var i, j, mismatches, arrived, matched : int;
+    var firstMiss : string;
+
+    facts = W3T_GraphFacts();
+    tags = W3T_GraphTags();
+    if(bot.scenarioCount == 0)
+    {
+        coop.SetJournalMirrorForTest(false);
+        W3T_GraphRemember(bot, coop);
+        bot.scenarioCount = 1;
+        W3T_Log("GRAPH member before joining:" + W3T_GraphStatuses(coop) + " " + facts[0] + "=" + FactsQuerySum(facts[0])
+            + "; the leader's journal will be heard and not applied");
+        return false;
+    }
+    if(!client.getInParty())
+    {
+        // mid-quest: well after the leader's graph has moved
+        if(bot.ElapsedS() >= 30.0)
+        {
+            W3T_Log("PARTY join " + leader.username + " (late)");
+            client.joinParty(leader.username);
+        }
+        return false;
+    }
+
+    for(i = 0; i < facts.Size(); i += 1)
+    {
+        if(FactsQuerySum(facts[i]) >= 1)
+        {
+            arrived += 1;
+        }
+    }
+    // the whole of what the leader's journal said, held against this game's own
+    for(i = 0; i < coop.HeardCount(); i += 1)
+    {
+        heardTag = coop.HeardTagAt(i);
+        if(coop.JournalStatusOf(heardTag) != coop.HeardStatusAt(i))
+        {
+            mismatches += 1;
+            if(firstMiss == "")
+            {
+                firstMiss = " first: " + NameToString(heardTag) + " here=" + coop.JournalStatusOf(heardTag) + " leader=" + coop.HeardStatusAt(i);
+            }
+        }
+        for(j = 0; j < tags.Size(); j += 1)
+        {
+            if(heardTag == WO_ToName(tags[j]) && coop.JournalStatusOf(heardTag) == coop.HeardStatusAt(i))
+            {
+                matched += 1;
+            }
+        }
+    }
+    if(coop.HeardCount() != bot.scenarioStep)
+    {
+        bot.scenarioStep = coop.HeardCount();
+        bot.scenarioSeenAt = bot.ElapsedS();
+    }
+    if(bot.ElapsedS() - bot.scenarioActAt >= 1.0)
+    {
+        bot.scenarioActAt = bot.ElapsedS();
+        W3T_Log("GRAPH member facts " + arrived + "/" + facts.Size() + W3T_GraphStatuses(coop) + " moved="
+            + W3T_GraphMoved(bot, coop) + " matched=" + matched + " heard=" + coop.HeardCount() + " mismatches=" + mismatches
+            + firstMiss + " applied=" + coop.journalApplied + "+" + coop.snapsApplied + " pages=" + coop.snapPages
+            + " byWireForm=" + coop.journalWireFound);
+    }
+    if(coop.journalApplied + coop.snapsApplied > 0)
+    {
+        W3T_Log("FAIL the leader's journal was applied, so this measures nothing");
+        W3T_Quit(2);
+        return false;
+    }
+    // the whole snapshot heard (no new entries for 6 s), every step taken here by this game's own graph and
+    // matching the leader's, and nothing in the leader's journal that this one does not hold the same
+    if(coop.snapPages < 1 || bot.ElapsedS() - bot.scenarioSeenAt < 6.0 || arrived < facts.Size()
+        || W3T_GraphMoved(bot, coop) < tags.Size() || matched < tags.Size() || mismatches > 0)
+    {
+        return false;
+    }
+    if(!bot.scenarioFlag)
+    {
+        bot.scenarioFlag = true;
+        W3T_Log("GRAPH the member's own quest graph took every step:" + W3T_GraphStatuses(coop) + ", as the leader's, and all "
+            + coop.HeardCount() + " entries the leader's journal holds match this one");
+    }
+    return true;
 }

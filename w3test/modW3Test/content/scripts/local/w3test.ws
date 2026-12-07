@@ -471,6 +471,8 @@ statemachine class W3T_Bot
     public var scenarioValue : float;
     public var dialogsAnswered : int;    // system dialogs this bot answered (party_invite checks one was asked)
     public var scenarioName : name;
+    public var probeEntries : array<CJournalBase>;   // quest_probe: every quest and objective, and its status
+    public var probeStatus : array<int>;
     public var scenarioText : string;
     public var scenarioPhase : int;      // which part of a scenario measured in parts is running
     public var scenarioMark : int;       // the counter value the open watch window belongs to

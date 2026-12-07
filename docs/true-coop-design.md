@@ -1286,7 +1286,9 @@ scripts, 2026-12-05):
 
 What *does* move a member's own graph is facts, and those are synced: W3 quest graphs gate most of their
 transitions on fact conditions, so a member working through the same quest advances for its own reasons as the
-leader's facts arrive. The gap that remains is a quest whose next step waits on something other than a fact.
+leader's facts arrive. That was an argument until 2026-12-07; `quest_graph` now plays it (below, "A member's own
+quest graph, measured"). The gap that remains is a quest whose next step waits on something other than a fact -
+a dialogue the quest graph itself starts, mostly - which a member reaches by having that conversation itself.
 The only honest way to close it is for the member to play the leader's save, which is a file transfer, and the
 pieces of that are now measured:
 
@@ -1305,6 +1307,43 @@ pieces of that are now measured:
 So the transfer is buildable - a server channel, file reading and writing in the client, an ack protocol, and a
 load - but it changes what co-op means (everyone plays the host's world and their own progress waits in their own
 slots) and it writes into save folders, so it is the owner's call before any of it is built.
+
+## A member's own quest graph, measured (2026-12-07)
+
+The journal a member sees has followed its leader's since October, but a mirrored journal is display state: the
+quest graph underneath, which decides what happens next in that world, was only argued to follow ("most steps
+wait on a fact, and facts are synced"). Two pieces turned that into a measurement.
+
+**Finding steps that wait on a fact.** `quest_probe` (one game) lists the save's quests, sets facts one at a
+time and logs every journal entry the game's own graph changes in the next 5 s - in a game with no co-op peer,
+nothing else moves a journal. The fact names come out of the quest phases (`bundle_extract.py` on
+`startup.bundle`; the `.w2phase` strings hold each condition's fact and caption). On the test save (28 active
+quests: 6 main, 22 optional):
+
+- `q302_whoreson_found` (main line, the Whoreson Junior hunt): "Visit Whoreson's house" 1 -> 3 and its
+  investigation 0 -> 3, the side quest "Talk to Cleaver" closed, and a new quest opened at "Meet with Roche in
+  his camp" - nine journal changes from one fact, all made by the graph;
+- `mh301_initial_talk` (a contract): "Talk to Hans" 1 -> 2 and the investigation of the ravine started;
+- `mh301_gryphon_spotted`, `mh102_investigation_done`, `mh102_arachas_found`: further contract steps.
+
+**The joiner.** `quest_graph` has the leader take the first two of those before the member is in the party.
+The member joins 30 s later with its journal mirror switched off (`SetJournalMirrorForTest(false)`): it hears
+every entry the leader's journal sends and applies none, so the only thing that can bring its journal to the
+leader's is its own graph acting on the facts it is sent. Result: before joining it stood at 1 and 1 with the
+fact at 0; one second after joining both facts had arrived and its own graph had taken both steps, at the
+leader's statuses; and once the whole snapshot was in, **all 792 entries of the leader's journal matched its
+own, with nothing applied** (`applied=0+0`).
+
+**What it found on the way: tags with a Latin-1 letter never synced.** The first run matched 791 of 792. The
+odd one was an objective whose tag is Polish ("...zmyslów zbadaj, gdzie zaciagnieto cialo. 75E1FC82-...").
+The game keeps that "ó" as one byte, 0xF3. The client reads script text as UTF-8 on Remastered, so the byte
+is not valid there and comes off the wire as U+FFFD, and a name can only be made from what was read: the tag
+went in at 102 characters and came out at 104, a different name, and the member's game could not find the entry
+(`journalMissing`). With the mirror on that entry would simply never have followed. The native bridge always
+encodes a name it is given as UTF-8, so no text off the wire can rebuild a name holding a raw 0xF3; instead
+`FindJournalEntry` now falls back to an index of the few entries whose tag changes on that round trip, keyed by
+the changed form (`BuildJournalWireIndex`, built only when a lookup misses, so the leader never pays for it).
+On the test save 38 lookups in one run went through it (`journalWireFound`).
 
 ## What a shared kill leaves behind (2026-11-07)
 

@@ -33,7 +33,7 @@ with an earlier one.
 | `python run_test.py mounted_fight` | The member rides its horse while the leader's drowner fights it: the drowner must attack (it goes for the horse) and its hits reach the riding member, each swing once. |
 | `python run_test.py member_death` | The member (little health, mortal) is killed by the leader's drowner and respawns from its save as the death screen does: it must be back in the party with its copy of the drowner, without the hits that were aimed at its character meanwhile. |
 | `python run_test.py leader_death` | The leader dies and respawns from its save: the member lets go of its monsters meanwhile, stays in the party and copies the leader's new drowner. |
-| `python run_test.py leader_stall` | The leader shares a drowner, then its whole game falls silent for 8 s (movement, snapshots and presence muted, as a frozen game): the member keeps its copy throughout (`leaderSilences` 1, nothing timed out). Then the leader moves again but names no monster: that copy has to go within the usual 5 s, with no second silence counted - the one quiet is not the other. |
+| `python run_test.py leader_stall` | The leader shares a drowner, then its whole game falls silent for 12 s (movement, snapshots and presence muted, as a frozen game): the member keeps its copy throughout (`leaderSilences` 1, nothing timed out) - past the member's own 8 s rule for a leader that sends no snapshot, which has to wait for a leader it knows is frozen. Then the leader moves again but names no monster: that copy has to go within the usual 5 s, with no second silence counted - the one quiet is not the other. |
 | `python run_test.py member_combat` | The member fights the leader's (immortal) drowner's copy with real sword swings, Igni, Aard, Axii, Yrden, a bomb and a crossbow bolt: the leader applies the hits and the effects they carry (Axii's confusion and Yrden's slowdown, put on without a hit, too), and throws harmless copies of the bomb and bolt from the member's character. |
 | `python run_test.py sign_visuals` | The member fights the leader's drowner and casts all five signs (after two rounds only Quen, so that the drowner, dazed and slowed by the others, gets to hit the shield): its own Igni and Aard play their effects, and the leader shows each sign at the member's character (Igni's fire, Aard's wave, Axii, Yrden's trap, Quen's shield), with the member's own Yrden range and duration and its Quen's hit bursts. `W3T_OLD_SIGNS=1` ignores the sign fields of the member's snapshots, as from an older version. |
 | `python run_test.py sign_check --bots 1` | One game, no co-op needed: the game's effect definitions and what Igni/Aard do to a drowner (a diagnostic: with a mod that replaces the game's effect list, no status effect takes hold). |
@@ -51,6 +51,8 @@ with an earlier one.
 | `python run_test.py handoff` | The member goes 120 m away (its world runs its own monsters again) and comes back (shared again). |
 | `python run_test.py quest_sync` | The leader advances a quest objective before the member joins; after joining, the member has it in its journal. |
 | `python run_test.py quest_catchup` | The leader advances an objective and then forgets that it did (`ClearJournalChangesForTest`), which is the state a member joining an hour in finds it in: only the journal snapshot can carry the objective across, and the member has to end up with it. |
+| `python run_test.py quest_graph` | A member that joins mid-quest ends up with its own quest graph where the leader's is - measured, not argued. The leader takes two real steps the game's own graph makes on a fact, one on the main line (`q302_whoreson_found`: the Whoreson Junior leads close and the next quest opens) and one in a contract (`mh301_initial_talk`: "Talk to Hans" finishes and the investigation starts), before the member is in the party. The member joins 30 s in with its journal mirror switched off (`SetJournalMirrorForTest`): it hears everything the leader's journal says and applies none of it, so only its own graph can move its journal. It must end with both steps taken, each at the leader's status, every one of the leader's journal entries (792 on the test save) matching its own, and nothing applied. W3T_GRAPH_FACT and W3T_GRAPH_TAG (`|`-separated) swap the steps. |
+| `python run_test.py quest_probe --bots 1` | A tool, not in the suite: lists the save's active quests and objectives, then sets each fact of `W3T_PROBE_FACTS` (comma-separated, `name=value` allowed) in turn and logs every journal entry the game's own quest graph changes in the 5 s after it. That is how `quest_graph`'s steps were found (the fact names come from the quest phases: `bundle_extract.py` on `startup.bundle`, then the strings of the `.w2phase`). `W3T_PROBE_TAG` takes every objective whose tag holds that text through the round trip a synced tag makes. |
 | `python run_test.py scene_follow` | The leader plays a cutscene (the game's own movie player scene, the one that needs no quest and no other actors) and the member has to end up watching that same scene - the leader's scene line, the input table the client serves and the member's own PlayScene. Then the leader says its scene is over and the member must work its way out of the one it followed rather than sit in it. |
 | `python run_test.py dialog_sync` | The member follows the leader's tracked quest and skips, and gets the leader's dialogue pick when it reaches the choices 6 s later. |
 | `python run_test.py facts_sync` | Quest facts the leader's game sets (before and after the member joins) reach the member with the same values. |
@@ -303,8 +305,14 @@ put it somewhere else.
     the long session the member's hits took about 10% each instead of about 50%; the clock ran out at 8%.
     The forwarded damage was faithful (both games read 0.90, 0.79, ...): the member's own game hit softer.
     Forced in a fresh game, the second drowner has the same 882 health and dies in the same 2 hits, so it is
-    state the member's Geralt built up over the 26 scenarios before, not how a second copy is made. Which
-    state is not pinned down. The `max=` on both sides' LOOT lines is there to tell the two apart next time.
+    not how a second copy is made. **It was the member's fists** (found the same day). The bot swung without
+    drawing anything, and the game draws for it with `GetMostConvenientMeleeWeapon` (`playerWeaponHolster.ws`),
+    which answers `PW_Fists` whenever it has no target to draw against - so whether the member punched or cut
+    came down to whether the game had picked the copy as its target yet. Measured with `W3T_WEAPON` forcing
+    the weapon on the same drowner: fists took it to 0.90, 0.79, 0.69, 0.58 - the failing session's numbers to
+    the hundredth, 10.5% a hit - while the silver sword the game itself picks against a drowner took 61% in
+    one hit and killed it in two. `W3T_SwingAt` now draws what the game would draw against the monster it is
+    swinging at, as a player does, and the member's LOOT line names the weapon (`weapon=`, `held=`).
   - `enemy_moves` (session): the leader's sword bandit dodged 5 times in 5.5 minutes of swings; the member
     needs 8 mirrored and saw 2. Fresh: PASS in 81 s. A monster's tree in a long session, the same family as
     the leshen that will not cast twice; not pinned down further.
@@ -333,6 +341,13 @@ put it somewhere else.
   - What does stop is the rate: a game's own scripts send movement about thirty times a second, standing still or
     not. `liveAt` is the last time two movement packets came less than 0.3 s apart, and a second without that is
     a silent leader, whose copies are held (capped at 30 s, as for a scene).
+  - And a fourth thing let them go, found when the same scenario failed in the next full suite: the member's
+    older rule that any 8 s without a monster snapshot releases every copy (`ReleaseAll`, for a leader sitting
+    in a menu) ran before the copies' own hold got a say. The test's silence was exactly 8 s, so it raced that
+    rule: the passing runs had last looked at 7.24 and 7.27 s of quiet, the failing one at 8.17 s, with
+    `timedOut=0` - no copy timed out, they were all dropped at once. The same rule cut every cutscene hold
+    short at 8 s. It now waits for the same 30 s while the leader is in a scene or its game has stopped
+    (`LeaderHeld`), and the test's silence is 12 s, so every run crosses the 8 s line instead of racing it.
 - **A scenario that does not tidy up hands the next one its mess.** `rider_sync` rode on for as long as it
   ran, leaving a leader mounted forty metres away, and `kill_loot` after it spent its whole duration swinging
   at a copy it could never reach (`hits=0 sent=0`). It returns home, dismounts and stands still after four

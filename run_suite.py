@@ -23,14 +23,14 @@ NEEDS_BOARD = ("gwent_selftest", "gwent_duel")
 # enemy_moves last in a session: its leader fights the bandit itself, which carries over (combat state)
 SCENARIOS = ["see_each_other", "movement", "version_check", "party_hud", "horse_ride", "rider_sync", "ride_stall", "social", "trade", "player_effects", "shared_enemy", "enemy_attacks", "mounted_fight", "reactions", "twin_match", "encounter_mismatch", "handoff", "quest_sync",
              "dialog_sync", "facts_sync", "quest_reward", "quest_far", "quest_side", "puppet_walk", "real_encounter", "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "attack_view",
-             "enemy_spells", "enemy_moves", "enemy_crowd", "enemy_sounds", "member_death", "leader_death", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "player_menu", "clock_sync", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "kill_wound", "link_ping", "axii_puppet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "scene_follow", "scene_safe", "quest_catchup", "gwent_vanilla", "gwent_selftest"]  # puppet_walk also checks what puppet_follow does
+             "enemy_spells", "enemy_moves", "enemy_crowd", "enemy_sounds", "member_death", "leader_death", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "player_menu", "clock_sync", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "kill_wound", "link_ping", "axii_puppet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "scene_follow", "scene_safe", "quest_catchup", "quest_graph", "gwent_vanilla", "gwent_selftest"]  # puppet_walk also checks what puppet_follow does
 # over Steam only the transport differs: these cover connecting, movement, the co-op channel both ways and the snapshot
 STEAM_SCENARIOS = ["movement", "shared_enemy", "member_combat", "sign_visuals"]
 # need fresh games: they change the save's quests and facts, join late on purpose, travel 1 km to a nest, or (attack_view)
 # need the leader's monster to go for the leader alone, which leftovers of other scenarios upset, or (member_death)
 # reload a save (member_death, leader_death), or (gwent_vanilla, gwent_selftest) run in one game only
 # reload a save (member_death, leader_death)
-FRESH = ["rider_sync", "ride_stall", "mounted_fight", "enemy_spells", "quest_sync", "quest_catchup", "quest_reward",
+FRESH = ["rider_sync", "ride_stall", "mounted_fight", "enemy_spells", "quest_sync", "quest_catchup", "quest_graph", "quest_reward",
          "quest_far", "quest_side", "scene_follow", "scene_safe", "dialog_sync", "facts_sync", "real_encounter", "attack_view", "member_death", "leader_death", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "clock_sync", "gwent_vanilla", "gwent_selftest"]
 
 
