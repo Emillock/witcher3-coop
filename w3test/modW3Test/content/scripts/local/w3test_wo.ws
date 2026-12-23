@@ -139,6 +139,10 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
     {
         return W3T_QuestProbe(bot);
     }
+    if(scenario == "talk_probe")
+    {
+        return W3T_TalkProbe(bot, client);
+    }
 
 
     players = client.getPlayers();
@@ -243,6 +247,19 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
             return W3T_MovesLeader(bot, client.getCoopEnemies(), players[0]);
         }
         return W3T_FollowMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
+    if(scenario == "film_quest")
+    {
+        if(players.Size() < 1)
+        {
+            return false;
+        }
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_FilmQuestLeader(bot, client, client.getCoopEnemies(), players[0]);
+        }
+        return W3T_FilmQuestMember(bot, client, client.getCoopEnemies(), players[0]);
     }
 
     if(scenario == "film")

@@ -37,7 +37,7 @@ LONG_SCENARIOS = ("shared_enemy", "enemy_attacks", "handoff", "reactions", "twin
 # scenarios whose bots have to act oftener than once a second: their default W3T_TICK (an explicit one wins)
 SCENARIO_TICK = {"ride_stall": "0.25"}
 # scenarios for one game (no co-op): their default --bots
-SINGLE_BOT_SCENARIOS = ("gwent_vanilla", "gwent_selftest", "quest_probe")
+SINGLE_BOT_SCENARIOS = ("gwent_vanilla", "gwent_selftest", "quest_probe", "talk_probe")
 
 
 GWENT_DUEL = "gwent_duel"

@@ -15,13 +15,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = "C\\:/Windows/Fonts/segoeui.ttf"
 SEGMENT_MAX = 20.0      # no segment outstays its welcome
 # how long each chapter is given, where the usual twenty seconds is wrong for it
-LENGTH = {"fight": 30.0, "ride": 24.0, "menu": 14.0, "scene_follow": 12.0}
+LENGTH = {"fight": 30.0, "ride": 24.0, "menu": 14.0, "scene_follow": 12.0,
+          "focus": 22.0, "main_quest": 80.0, "side_quest": 60.0, "reward": 11.0}
 SEGMENT_SKIP = 1.5      # the first seconds of a chapter are the bots getting into place
-SKIP = {"ride": 0.5, "meet": 5.0}   # ...and a chapter that wants more or less of its own opening says so
+SKIP = {"ride": 0.5, "meet": 5.0,   # ...and a chapter that wants more or less of its own opening says so
+        "focus": 0.0, "main_quest": 0.0, "side_quest": 0.0, "reward": 0.0}
                         # (the ride is cut from before its mark: the member walks to the horse and climbs
                         # on while the two of them are still gathering)
 TAIL = {"wound": 6.0, "loot": 5.0}   # chapters whose point lands at the very end: keep rolling into the next
 TITLE = 3.0             # how long the opening card stays
+NOTE = 3.5              # how long a "FILM note" stays up
 
 # What each chapter is there to show. The second line is the version it came in.
 CAPTIONS = {
@@ -35,6 +38,12 @@ CAPTIONS = {
     "loot": ("Loot from a shared kill reaches both", "0.5.0"),
     "axii": ("Axii's puppet fights for the party", "not released yet"),
     "menu": ("The player menu, rebuilt for Remastered", "0.5.0"),
+    # the film_quest session
+    "focus": ("Focus a quest, and your friend's tracker follows", "0.2.0"),
+    "main_quest": ("A main quest step: the same scene, the same choices, the same journal",
+                   "following the scene is on by default in the next release"),
+    "side_quest": ("Side quests are played together the same way", "next release"),
+    "reward": ("A quest reward is paid to both", "next release"),
     # scenarios filmed on their own
     "social": ("Chat and emotes carry", "0.5.0"),
     "player_menu": ("The player menu, rebuilt for Remastered", "0.5.0"),
@@ -157,6 +166,36 @@ def esc(text):
     return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’")
 
 
+def notes_of(run_dir):
+    """[(seconds-of-day, half, text)] for every "FILM note" line: the first bot's notes on the left half."""
+    out = []
+    for half, name in enumerate(("BotA.log", "BotB.log")):
+        path = os.path.join(run_dir, name)
+        if not os.path.exists(path):
+            continue
+        for line in open(path, encoding="utf-8", errors="replace"):
+            m = re.search(r"FILM note (.+)$", line.rstrip())
+            if m and stamp(line) is not None:
+                out.append((stamp(line), half, m.group(1)))
+    return out
+
+
+def note_filters(notes, start, length):
+    """drawtext filters showing each note on its player's half while it is up, stacked under any still showing."""
+    shown, out = [], []
+    for at, half, text in sorted(notes):
+        t = at - start
+        if t < -NOTE or t > length:
+            continue
+        t = max(0.0, t)
+        slot = sum(1 for (h, a, b) in shown if h == half and a <= t < b)
+        shown.append((half, t, t + NOTE))
+        x = f"(w/4)-(tw/2)" if half == 0 else f"(3*w/4)-(tw/2)"
+        out.append(f"drawtext=fontfile='{FONT}':text='{esc(text)}':fontsize=22:fontcolor=0xffe9a8:x={x}:y={52 + slot * 38}"
+                   f":box=1:boxcolor=black@0.6:boxborderw=8:enable='between(t,{t:.2f},{t + NOTE:.2f})'")
+    return out
+
+
 def caption(name):
     what, version = CAPTIONS.get(name, (name.replace("_", " "), ""))
     # who is who: the first game's window is on the left, the one that joined it on the right
@@ -172,8 +211,8 @@ def caption(name):
     return sides + "," + box
 
 
-def cut(src, start, length, name, out, size):
-    text = caption(name)
+def cut(src, start, length, name, out, size, notes=()):
+    text = ",".join([caption(name)] + note_filters(notes, start, length))
     fade = f"fade=t=in:st=0:d=0.4,fade=t=out:st={max(0.5, length - 0.4):.2f}:d=0.4"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.2f}", "-i", src,
                     "-t", f"{length:.2f}", "-vf", f"scale={size},{text},{fade}",
@@ -202,7 +241,8 @@ def main():
     parts = []
 
     card = os.path.join(work, "000-title.mp4")
-    title_card(card, size, [("W3Coop", 64, -60), ("The Witcher 3 co-op: what is new since 0.4.0", 28, 10)])
+    title = os.environ.get("MONTAGE_TITLE", "W3Coop|The Witcher 3 co-op: what is new since 0.4.0").split("|")
+    title_card(card, size, [(title[0], 64, -60)] + [(line, 28, 10 + i * 40) for i, line in enumerate(title[1:])])
     parts.append(card)
 
     n = 0
@@ -212,6 +252,8 @@ def main():
         if not os.path.exists(src):
             print(f"  (no video.mp4 in {run_dir})")
             continue
+        zero = first_frame(run_dir)
+        notes = [(at - zero, half, text) for at, half, text in notes_of(run_dir)] if zero is not None else []
         for name, start, end in segments(run_dir, only):
             if skip is not None:
                 start, end = skip, max(end, skip + SEGMENT_MAX)
@@ -223,7 +265,7 @@ def main():
                 continue
             n += 1
             part = os.path.join(work, f"{n:03d}-{name}.mp4")
-            cut(src, start + skip_in, length, name, part, size)
+            cut(src, start + skip_in, length, name, part, size, notes)
             parts.append(part)
             print(f"  {name}: {length:.0f}s from {start + skip_in:.0f}s in")
 
