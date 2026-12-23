@@ -97,7 +97,10 @@ def main():
     shutil.copy2(os.path.join(TOOLS, "relay", "build", "w3relay.exe"), relay)
     shutil.copy2(os.path.join(WO, "server", "build", "WitcherServer.jar"), os.path.join(relay, "server"))
     for name in ("Host co-op.cmd", "Join co-op.cmd"):
-        shutil.copy2(os.path.join(HERE, name), relay)
+        # cmd.exe can miss a label in a file with bare LF line ends
+        with open(os.path.join(HERE, name), encoding="ascii") as src, \
+                open(os.path.join(relay, name), "w", encoding="ascii", newline="\r\n") as dst:
+            dst.write(src.read())
 
     docs = os.path.join(out, "W3Coop")
     os.makedirs(os.path.join(docs, "licenses"))

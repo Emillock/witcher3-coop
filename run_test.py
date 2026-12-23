@@ -32,7 +32,7 @@ GAME_ARGS = os.environ.get("W3T_GAME_ARGS", "-windowed -width 640 -height 360 -d
 
 # scenarios where the leader waits for the member to load and join before acting
 LONG_SCENARIOS = ("shared_enemy", "enemy_attacks", "handoff", "reactions", "twin_match", "quest_sync", "dialog_sync",
-                  "facts_sync", "quest_reward", "quest_far", "quest_side", "quest_graph", "scene_safe", "puppet_follow", "puppet_walk", "puppet_glide", "enemy_moves", "enemy_summons", "enemy_spells", "real_encounter",
+                  "facts_sync", "party_rejoin", "save_reload", "server_restart", "quest_reward", "quest_far", "quest_side", "quest_graph", "scene_safe", "puppet_follow", "puppet_walk", "puppet_glide", "enemy_moves", "enemy_summons", "enemy_spells", "real_encounter",
                   "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "showcase", "attack_view", "member_death", "leader_death", "enemy_crowd", "enemy_sounds", "trade", "encounter_mismatch", "player_effects", "mounted_fight", "party_hud", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "player_menu", "clock_sync", "sign_anim", "sign_cast", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "rider_sync", "ride_stall", "gwent_vanilla", "gwent_selftest", "gwent_duel")
 # scenarios whose bots have to act oftener than once a second: their default W3T_TICK (an explicit one wins)
 SCENARIO_TICK = {"ride_stall": "0.25"}
@@ -535,6 +535,41 @@ def pick_udp_port(port: int, timeout: float = 20.0) -> int:
     return port
 
 
+RESTART_MARK = "HARNESS restart the server"   # server_restart: the leader's bot asks for it
+
+
+class Stranger(threading.Thread):
+    """A player nobody knows, who takes player id 1 the moment a server is there and keeps it."""
+
+    def __init__(self, port: int):
+        super().__init__(daemon=True)
+        self.port, self.done = port, threading.Event()
+
+    def run(self) -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setblocking(False)
+            sequence, heard = 1, False
+            while not self.done.is_set():
+                try:
+                    s.sendto(f"MOVE\t1\tStranger\t{sequence}\t0\t0\t0\t1\t0\t0\t0".encode(), ("127.0.0.1", self.port))
+                    sequence += 1
+                    heard = s.recv(65536) != b"" or heard
+                except OSError:
+                    pass  # nobody there yet, or nothing to read
+                time.sleep(0.2 if heard else 0.001)
+
+
+def restart_server(server: subprocess.Popen, start_server, port: int) -> tuple[subprocess.Popen, Stranger]:
+    """Takes the server away for 10 s, then starts it again with a Stranger on the first bot's player id."""
+    server.stdin.write(b"stop\n")
+    server.stdin.flush()
+    server.wait(10)
+    time.sleep(10)
+    stranger = Stranger(port)
+    stranger.start()
+    return start_server(), stranger
+
+
 def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: list[str], results: list,
            timeout: float, matrix: MatrixRun | None = None, start: int = 0,
            watch: FocusWatch | None = None) -> tuple[list[str], str]:
@@ -554,9 +589,12 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
                           W3_SIM_LOSS_PCT=str(a.loss))
         print(f"link: {a.delay} ms delay, {a.jitter} ms jitter, {a.loss}% loss (one way, on broadcasts)",
               flush=True)
-    server = subprocess.Popen(["java", "-jar", SERVER_JAR, str(a.port)], cwd=os.path.dirname(SERVER_JAR),
-                              stdin=subprocess.PIPE, stdout=server_log, stderr=subprocess.STDOUT,
-                              env=server_env)
+
+    def start_server() -> subprocess.Popen:
+        return subprocess.Popen(["java", "-jar", SERVER_JAR, str(a.port)], cwd=os.path.dirname(SERVER_JAR),
+                                stdin=subprocess.PIPE, stdout=server_log, stderr=subprocess.STDOUT, env=server_env)
+
+    server, stranger = start_server(), None
     time.sleep(2)
     if server.poll() is not None:
         server_log.close()
@@ -645,6 +683,10 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
             if a.record > 0 and len(procs) == a.bots and not recorder:
                 recorder = threading.Thread(target=record, args=(run_dir, procs, a, shots_stop))
                 recorder.start()
+            if not stranger and RESTART_MARK in read_log(run_dir, 0):
+                print(f"[{time.time() - t0:6.1f}s] stopping the server for 10 s", flush=True)
+                server, stranger = restart_server(server, start_server, a.port)
+                print(f"[{time.time() - t0:6.1f}s] the server is back, with a stranger on player id 1", flush=True)
             if time.time() >= next_stats:
                 next_stats = time.time() + 15
                 mem = ", ".join(f"{bot_name(i)} {private_mb(p.pid)} MB" for i, p in enumerate(procs) if p.poll() is None)
@@ -779,6 +821,8 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
                 print(f"stopped {bot_name(i)}", flush=True)
             if watch:
                 watch.remove(p.pid)
+        if stranger:
+            stranger.done.set()
         try:
             server.stdin.write(b"stop\n")
             server.stdin.flush()

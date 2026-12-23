@@ -32,6 +32,21 @@ the same region - so joining them from somewhere else, or carrying on apart afte
 you with none of it until you met up again. Sixty metres is what sharing monsters needs, not what following a
 quest needs.
 
+Loading a save no longer switches co-op off for a while. The game sets its clock back to the moment the save was
+made, and the mod waited for that clock to catch up: after dying and loading a save from ten minutes earlier, a
+leader shared no monsters and no quest progress for the next ten minutes.
+
+Being interrupted no longer costs you your place either. Load a save from before one of your friend's quest rewards and
+you get that reward again, instead of losing it for good; if they load one, their game stops telling yours about
+objectives they have not reached any more. Leave the party and join again, and you are back on the quest they are
+following, without being paid for what they did while you were gone. And a quest state that only holds for a moment
+in their game no longer stays switched on in yours.
+
+If the host's server stops and comes back, everyone carries on by themselves; before, a short break could leave
+you alone until you restarted the game. And two players can no longer share a name by accident: the host and join
+windows ask for one instead of suggesting "Player" to everybody, and whoever picks a name that is already playing
+is told so.
+
 ## New in v0.7.1
 
 Your friend's horse keeps riding while their game loads. A game on a loading screen - or hitching, which a

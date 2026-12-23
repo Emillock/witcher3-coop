@@ -95,6 +95,7 @@ Host:  run bin\w3coop\Host co-op.cmd, type your name, keep the window open.
        Steam opens an invite window; invite your friends.
 Join:  run bin\w3coop\Join co-op.cmd, type your name, keep the window open.
        It finds your hosting friend by itself.
+Everyone needs a different name (2 to 16 letters, digits or _).
 Then everyone starts The Witcher 3 from Steam and loads a save. Meet up in the same region.
 While the window runs, Steam shows you as "Playing Spacewar": that's Valve's free test app
 the connection uses. Nothing to buy.

@@ -168,6 +168,33 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
         return W3T_FactsMember(bot, client, client.getCoopEnemies(), players[0]);
     }
 
+    if(scenario == "party_rejoin")
+    {
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_RejoinLeader(bot, client.getCoopEnemies());
+        }
+        if(ghosts < 1)
+        {
+            return false;
+        }
+        return W3T_RejoinMember(bot, client, client.getCoopEnemies(), players[0]);
+    }
+
+    if(scenario == "save_reload")
+    {
+        if(W3T_GetEnv("W3T_ROLE") == "mover")
+        {
+            return W3T_ReloadLeader(bot, client.getCoopEnemies(), players);
+        }
+        return W3T_ReloadMember(bot, client, client.getCoopEnemies(), players);
+    }
+
+    if(scenario == "server_restart")
+    {
+        return W3T_ServerRestart(bot, client, client.getCoopEnemies(), players);
+    }
+
     if(scenario == "quest_reward")
     {
         if(W3T_GetEnv("W3T_ROLE") == "mover")
@@ -1951,7 +1978,7 @@ function W3T_HorseWatcher(bot : W3T_Bot, peer : r_RemotePlayer) : bool
     W3T_Log("HORSE watcher mounted=" + peer.isMounted + " horse=" + hasHorse + " onHorse=" + onHorse
         + " horseVisible=" + (hasHorse && peer.horse.GetVisibility()) + " ghostVisible=" + peer.ghost.GetVisibility()
         + " horseToRider=" + FloatToStringPrec(VecDistance2D(horsePos, peer.pos), 2) + " rides=" + bot.scenarioCount
-        + " parked=" + peer.parkedHorse + "/" + FloatToStringPrec(theGame.GetEngineTimeAsSeconds() - peer.parkedAt, 1)
+        + " parked=" + peer.parkedHorse + "/" + FloatToStringPrec(WO_Now() - peer.parkedAt, 1)
         + " heard=" + theGame.r_getMultiplayerClient().getCoopEnemies().parkedHeard);
     if(bot.scenarioCount >= 2 && !peer.isMounted && hasHorse && peer.horse.GetVisibility() && peer.parkedHorse
         && VecDistance2D(horsePos, peer.parkedPos) < 1.5 && VecDistance2D(horsePos, peer.pos) > 3.0)
@@ -8030,8 +8057,8 @@ function W3T_DialogMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_
     return bot.scenarioCount == 3 && coop.trackedApplied >= 2 && tracked == coop.lastTrackedApplied && coop.skipsApplied >= 2;
 }
 
-// facts_sync, leader: a fact before the member joins (late-join snapshot) and one after (real time); passes once a
-// member has been in the party for 10 s after the second.
+// facts_sync, leader: a fact before the member joins (late-join snapshot) and one after (real time), with two more
+// that only hold for 5 s; passes once a member has been in the party for 10 s after that.
 function W3T_FactsLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
 {
     if(bot.scenarioCount == 0)
@@ -8053,31 +8080,60 @@ function W3T_FactsLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
     {
         FactsAdd("w3t_coop_fact_b", 4);
         W3T_Log("FACTS leader set w3t_coop_fact_b=" + FactsQuerySum("w3t_coop_fact_b"));
+        FactsAdd("w3t_coop_fact_c", 1);
+        FactsAdd("w3t_coop_fact_d", 3);
         bot.scenarioTime = bot.ElapsedS();
         bot.scenarioCount = 3;
     }
-    else if(bot.scenarioCount == 3 && bot.ElapsedS() - bot.scenarioTime >= 10)
+    else if(bot.scenarioCount == 3 && bot.ElapsedS() - bot.scenarioTime >= 5)
     {
+        FactsRemove("w3t_coop_fact_c");
+        FactsRemove("w3t_coop_fact_d");
+        W3T_Log("FACTS leader took c and d away again");
+        bot.scenarioTime = bot.ElapsedS();
         bot.scenarioCount = 4;
     }
-    return bot.scenarioCount == 4;
+    else if(bot.scenarioCount == 4 && bot.ElapsedS() - bot.scenarioTime >= 10)
+    {
+        bot.scenarioCount = 5;
+    }
+    return bot.scenarioCount == 5;
 }
 
-// facts_sync, member: join 10 s after starting; both of the leader's facts must arrive with the same sums.
+// facts_sync, member: join 10 s after starting; both of the leader's facts must arrive with the same sums. The two
+// that hold for a moment must arrive and go again: c entirely, d down to the 1 this game had put there itself.
 function W3T_FactsMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies, leader : r_RemotePlayer) : bool
 {
     if(!client.getInParty())
     {
         if(bot.ElapsedS() >= 10)
         {
+            FactsAdd("w3t_coop_fact_d", 1);
             W3T_Log("PARTY join " + leader.username + " (late)");
             client.joinParty(leader.username);
         }
         return false;
     }
     W3T_Log("FACTS member a=" + FactsQuerySum("w3t_coop_fact_a") + " b=" + FactsQuerySum("w3t_coop_fact_b")
+        + " c=" + FactsQuerySum("w3t_coop_fact_c") + " d=" + FactsQuerySum("w3t_coop_fact_d")
         + " applied=" + coop.factsApplied + " last=" + coop.lastFactApplied + " ready=" + coop.FactsReady());
-    return FactsQuerySum("w3t_coop_fact_a") == 3 && FactsQuerySum("w3t_coop_fact_b") == 4;
+    if(bot.scenarioCount == 0 && FactsQuerySum("w3t_coop_fact_c") == 1 && FactsQuerySum("w3t_coop_fact_d") == 3)
+    {
+        bot.scenarioCount = 1;
+        bot.scenarioTime = bot.ElapsedS();
+    }
+    if(bot.scenarioCount == 1 && bot.ElapsedS() - bot.scenarioTime > 15)
+    {
+        W3T_FailNow("the leader's facts are gone and this game still holds c=" + FactsQuerySum("w3t_coop_fact_c") + " d="
+            + FactsQuerySum("w3t_coop_fact_d") + " (its own: 0 and 1)");
+        return false;
+    }
+    if(bot.scenarioCount == 1 && FactsQuerySum("w3t_coop_fact_a") == 3 && FactsQuerySum("w3t_coop_fact_b") == 4
+        && !FactsDoesExist("w3t_coop_fact_c") && FactsQuerySum("w3t_coop_fact_d") == 1)
+    {
+        bot.scenarioCount = 2;
+    }
+    return bot.scenarioCount == 2;
 }
 
 // The three rewards quest_reward uses, from the game's own rewards.xml. All are level 0, so no level scales
