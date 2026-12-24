@@ -448,6 +448,18 @@ def check(scenario, logs, n):
     return not reasons, "; ".join(reasons) or f"every bot passed '{scenario}'"
 
 
+def cut_short(logs: dict[int, str], name: str) -> str:
+    """Why a session has no verdict on `name`: what the bot that ended it there said, or that it never came to it."""
+    started = False
+    for i, log in logs.items():
+        _, start, rest = log.rpartition(f" SCENARIO {name} start")
+        fail = [line for line in rest.splitlines() if " FAIL " in line] if start else []
+        if fail:
+            return f"{bot_name(i)}: " + fail[-1].split(" ", 1)[1]
+        started = started or bool(start)
+    return "the session ended while it ran" if started else "not run (the session ended first)"
+
+
 MONEY_RE = re.compile(r"GWENT duel money before=(-?\d+) after=(-?\d+)")
 
 
@@ -1081,8 +1093,9 @@ def main() -> int:
     logs = {i: read_log(run_dir, i) for i in range(a.bots)}
     if session:
         for name in session[len(results):]:
-            results.append((name, False, "not run (the session ended first)"))
-            print(f"RESULT {name}: FAIL (not run (the session ended first)) [0s]")
+            why = cut_short(logs, name)
+            results.append((name, False, why))
+            print(f"RESULT {name}: FAIL ({why}) [0s]")
         passed = sum(ok for _, ok, _ in results)
         ok, why = passed == len(session), f"{passed}/{len(session)} scenarios passed"
     else:

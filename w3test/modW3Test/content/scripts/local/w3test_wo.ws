@@ -6339,6 +6339,23 @@ function W3T_KillLootLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_Remo
     return bot.ElapsedS() - bot.scenarioTime > 10 && coop.dropItemsSent >= 1;
 }
 
+// the copy of the leader's drowner, not of a bandit who wandered into the test
+function W3T_LootMonster(coop : r_CoopEnemies) : CNewNPC
+{
+    var npc : CNewNPC;
+    var i : int;
+
+    for(i = 0; i < coop.PuppetCount(); i += 1)
+    {
+        npc = coop.PuppetAt(i);
+        if(npc && npc.IsAlive() && !npc.IsHuman())
+        {
+            return npc;
+        }
+    }
+    return NULL;
+}
+
 // kill_loot, member: fights the copy until the leader reports it dead, then looks for anything to loot where it fell
 function W3T_KillLootMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_CoopEnemies, leader : r_RemotePlayer) : bool
 {
@@ -6351,9 +6368,17 @@ function W3T_KillLootMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : 
         client.joinParty(leader.username);
         return false;
     }
-    if(coop.PuppetCount() >= 1)
+    puppet = (CNewNPC)bot.scenarioEntity;
+    // one monster to its end: another only when none was killed yet, or that one was reported empty
+    if((!puppet || !puppet.IsAlive()) && (bot.scenarioTime == 0 || (coop.dropsGiven > bot.scenarioHeard && coop.dropItemsGiven < 1)))
     {
-        puppet = coop.PuppetAt(0);
+        puppet = W3T_LootMonster(coop);
+        if(puppet)
+        {
+            bot.scenarioEntity = puppet;
+            bot.scenarioHeard = coop.dropsGiven;
+            bot.scenarioTime = 0;
+        }
     }
     if(puppet && puppet.IsAlive())
     {
@@ -6367,9 +6392,9 @@ function W3T_KillLootMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : 
     }
     if(bot.scenarioTime == 0)
     {
-        if(bot.scenarioVec.X == 0 && bot.scenarioVec.Y == 0)
+        if(!puppet)
         {
-            return false;   // no copy has stood here yet
+            return false;   // no copy here yet, or it was let go of alive
         }
         bot.scenarioTime = bot.ElapsedS();
         W3T_Log("LOOT member the copy is gone from " + W3T_VecStr(bot.scenarioVec) + ", puppets=" + coop.PuppetCount());
