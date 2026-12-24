@@ -17,21 +17,23 @@ In a party (walk up to a friend's character, press the interact key and answer "
   your tracked quest when the leader switches it. Joining an hour into someone's session is fine:
   the leader keeps sending its whole journal in the background, active quests first, so you catch
   up on what it did before you arrived and not only on what happens next.
+- What the leader's quests pay reaches you too: the experience your own level earns, the crowns,
+  and the items in your own pack. Rewards from before you joined are not paid out.
 - Cutscenes and dialogues play in each player's own game when their quest gets there; stay near
   the leader (within 8 m) to share them. The leader's dialogue choices are picked for everyone
   in the same dialogue (also if you get there a few seconds later), and when the leader skips a
   line or cutscene, it is skipped for you too.
-- Watch Leader's Cutscenes (off by default, in the mod's options) plays the cutscene your leader
+- Watch Leader's Cutscenes (on by default, in the mod's options) plays the cutscene your leader
   has just entered in your own game, so you watch it together instead of standing around. It
   needs the people of that scene to be in your world, which they are when you are both at the
   same point of the same quest; when they are not, nothing happens and you are told about the
-  cutscene as before. Keep it off if you would rather your own save was untouched: the scene
+  cutscene as before. Turn it off if you would rather your own save was untouched: the scene
   runs in your game as well, so whatever it sets there is set for you too.
 - You see each other's signs, not only the casting gesture: Igni's fire, Aard's wave, Axii,
   Yrden's trap on the ground and Quen's shield, and the sign gathering in the caster's hand.
   Bombs and crossbow bolts fly and explode for everyone too.
 - A monster you kill leaves you its loot: what it dropped in the leader's world is on its body in
-  yours, the same items, for you to loot as usual. The leader's own body is untouched - neither of
+  yours, for you to loot as usual, often with a few items of your own game's as well. The leader's own body is untouched - neither of
   you takes the other's drop.
 - Hits land with the sound they would have in your own game, on the copies as on your own monsters.
 - While you watch a cutscene the leader's monsters leave your character alone, and they pick their
@@ -45,7 +47,8 @@ In a party (walk up to a friend's character, press the interact key and answer "
   their world is the one you are both in, so what you finished may still be standing there.
 - Farther than about 60 m from the leader, your own world's monsters take over again.
 - If you die, load your save as usual: you stay in the party, and the leader's monsters leave
-  your character alone until you are back.
+  your character alone until you are back. If you load a save from before one of the leader's quest
+  rewards, you get that reward again.
 - Everyone sees each other's horse: ridden, and standing where its rider left it.
 - In a party, your party members' names and health show under your own health bar ("Hide Party
   HUD" in the mod's options turns that off). The name carries the round trip to that player in
@@ -60,8 +63,8 @@ In a party (walk up to a friend's character, press the interact key and answer "
 - A player who burns, is frozen, poisoned or knocked down looks that way to the others too.
 - The hidden quest facts the leader's game sets during the session are shared too (also only
   forward), so your quests can follow the leader's progress. What is in your bags stays yours.
-The mod's own section of the game's options (Options, Mods, Witcher Online) is labelled from this
-version on, in English whatever language the game runs in: its twelve rows are Hide all players,
+The mod's own section of the game's options (Options, Mods, Witcher Online) is labelled
+in English whatever language the game runs in: its twelve rows are Hide all players,
 Show players in cutscenes, Show your own player, Players always look invisible, Hide join and leave
 messages, Hide the party HUD, Nametag render distance, Horse appearance, Auto-decline trade
 requests, Auto-decline Gwent duels, Local enemies only (play without shared monsters), and Watch
@@ -125,7 +128,8 @@ Uninstall
 ---------
 Delete mods\modWitcherOnline, mods\modWitcherOnlineCompat, dlc\dlcWitcherOnline, bin\w3coop,
 bin\WitcherOnline, the three files bin\x64_dx12\dinput8.dll, WitcherNativeBridge.asi and
-WitcherOnlineClient.asi, bin\config\r4game\user_config_matrix\pc\modWitcherOnline.xml and W3Coop.
+WitcherOnlineClient.asi, bin\config\r4game\user_config_matrix\pc\modWitcherOnline.xml,
+bin\config\base\modWitcherOnline.ini and W3Coop.
 
 Credits and licenses
 --------------------
@@ -139,15 +143,15 @@ summoned creatures, big fights of up to 48 monsters, leaving and coming back; th
 run like the leader's monsters); a player's death and respawn; journal progress, quest facts and
 dialogue choices; the loot of a shared kill; a cutscene keeping the monsters off; the leader's
 people stood in a member's world.
-A session of two players on two PCs over the internet, on the previous version, reported ten
-faults; eight are fixed or measured working here, and the two still open are below. Of the
-forty-six automated tests, this build passes forty-four in one sitting, and both of the others
-pass on their own - long fights that have come and gone before. It stays a pre-release.
-Not tested with three or more players.
+A session of two players on two PCs over the internet, on version 0.5.0, reported ten faults; all
+ten are fixed or measured working since. This version passes all 66 automated two-player tests, but
+two people on two PCs have not played it yet, so it stays a pre-release.
+Not tested with three or more players, only with stand-ins for them.
 Known limits: a monster's copy plays the same attacks, dodges, parries and taunts, but for a few
 swings (some of the bear's, the water hag's) it starts about 0.1-0.3 s late and then catches up.
-Finishers on a shared monster are not shown to the others (it just dies). A rider is sometimes seen
-without his horse, and a copy's crossbow shot can come without the bow being raised first; both were
-reported in a session whose other faults are fixed here, so they may have gone with them. A cutscene itself is not
-shared: each game plays its own when its quest gets there, which is why waiting for a friend is
-offered instead. The leader's people stood in your world are a sight only - no talking, no trading.
+Finishers on a shared monster are not shown to the others (it just comes apart as it dies). A
+cutscene plays in each game separately, and only where your world has the people it needs; when it
+cannot, you are offered to wait for your friend instead. If the leader quits the game while a
+temporary quest state is set, that state can stay in your game. If your games run in different
+languages, a dialogue choice goes by its place in the list. The leader's people stood in your world
+are a sight only - no talking, no trading.

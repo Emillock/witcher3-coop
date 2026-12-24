@@ -7,8 +7,8 @@ die as the leader's do.
 
 ## Download
 
-**[v0.7.1](https://github.com/Emillock/witcher3-coop/releases/tag/v0.7.1)** is the current release. Take
-`W3Coop-0.7.1.zip`, copy its four folders into your Witcher 3 folder, and make sure both players run the same
+**[v0.7.2](https://github.com/Emillock/witcher3-coop/releases/tag/v0.7.2)** is the current release. Take
+`W3Coop-0.7.2.zip`, copy its four folders into your Witcher 3 folder, and make sure both players run the same
 version. `W3Coop\README.txt` inside the package covers hosting, joining and uninstalling.
 [CHANGELOG.md](CHANGELOG.md) lists every published version and what it brought.
 
@@ -22,14 +22,15 @@ version. `W3Coop\README.txt` inside the package covers hosting, joining and unin
 - **Monsters.** The leader's world owns them; members fight copies that walk, run, attack, cast, dodge, taunt,
   react and die as the leader's monsters do. Members' hits count in the leader's world, and the monsters' hits
   land on members.
-- **The loot of a shared kill.** What a monster dropped in the leader's world is on its body in yours, the same
-  items. Neither player takes the other's drop.
+- **The loot of a shared kill.** What a monster dropped in the leader's world is on its body in yours, often
+  with a few items of your own game's as well. Neither player takes the other's drop.
 - **Quest progress.** The journal and the game's quest facts, and members follow the leader's tracked quest.
   A member that joins late catches up: the leader pages its whole journal out, not only this session's changes.
+  What the leader's quests pay, members earn too, each at their own level.
 - **Dialogue.** The leader's choices and skips apply to members in the same scene.
 - **Signs, bombs and bolts.** Everyone sees each other's Igni, Aard, Axii, Yrden and Quen, the sign gathering in
   the caster's hand, and bombs and bolts flying and exploding.
-- **Cutscenes.** A member can watch the leader's cutscene itself, in its own world (an option, off by
+- **Cutscenes.** A member can watch the leader's cutscene itself, in its own world (an option, on by
   default). When it cannot - its world has not got the scene's people, or it is fighting - the leader's
   monsters leave its character alone while it watches its own, and your friends are asked whether to wait.
 - **The leader's people.** Someone the leader can talk to and your world has not got is named for you and stood

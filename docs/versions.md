@@ -1,6 +1,6 @@
 # What each version added
 
-The current release is **v0.7.1**; see
+The current release is **v0.7.2**; see
 [Releases](https://github.com/Emillock/witcher3-coop/releases) for the packages themselves.
 
 This file is the working history and carries whatever is merged but not released yet, under "Not released
@@ -8,6 +8,10 @@ yet". [CHANGELOG.md](../CHANGELOG.md) is the published history: a version is wri
 published, and that file changes at no other time.
 
 ## Not released yet
+
+Nothing yet.
+
+## New in v0.7.2
 
 What your friend's quests pay, you earn as well. Your journal already followed theirs - an objective ticked
 off, a quest finished - but only the entry moved across: the part of the quest that hands out the reward never
@@ -68,6 +72,10 @@ challenge was turned down as if they had another one. A bet you cannot pay is re
 
 A monster whose body rolls down a hill keeps its loot for both of you, and a quest state your friend's loaded save does
 not have goes away in your game as well.
+
+When your friend's game freezes for a few seconds, the monsters you share are held where they are for up to half a
+minute, as they are during a cutscene; they used to come loose in your world after five seconds. And the few objectives
+whose internal name holds a Polish letter reach your journal now.
 
 For the host: closing the window with its X now tells your friends at once, "Join" is no longer stuck on a friend who is
 playing another game that uses the same Steam test id, and whitelisting somebody twice no longer stops the server's

@@ -10,6 +10,64 @@ notes from that section when it is not given a notes file.
 Each heading is `## [<version>] - <date> - <what the release is about>`. Every release so far is a
 pre-release: two players on two PCs have played on it, but it has not had wide testing.
 
+## [0.7.2] - 2026-12-24 - your friend's quests pay you too, and co-op survives a loaded save
+
+**Both players need 0.7.2.** Trades and dialogue choices are sent differently from 0.7.1.
+
+Quests and cutscenes
+
+- What your friend's quests pay, you earn as well: the experience your own level earns, the crowns, and the items in
+  your own pack. Your journal already followed theirs, but the reward never came with it. If they talked the price up,
+  you are paid that price. Rewards from before you joined are not paid out, and a quest you both finish pays you once.
+- Watching your friend's cutscenes is on from the start. Options -> Mods -> Witcher Online -> "Watch Leader's
+  Cutscenes" turns it off.
+- Quest progress reaches you wherever you are. You used to have to come within sixty metres of your friend first.
+- Your friend's choice in a conversation is found by its words, not by its place in the list, so you get the right one
+  even if one of you has a line the other has not.
+- You are no longer asked to wait for a cutscene when your friend is only talking to somebody.
+- A few objectives never reached you because of a Polish letter in their internal name. They do now.
+
+Loading, leaving and coming back
+
+- Loading a save no longer switches co-op off. After dying and loading a save from ten minutes earlier, a leader
+  shared no monsters and no quest progress for the next ten minutes.
+- If you load a save from before one of your friend's quest rewards, you get that reward again instead of losing it.
+- If your friend loads an earlier save, the objectives and temporary quest states it does not have stop being sent,
+  and those temporary states go away in your game too.
+- Leave the party and join again, and you are back on the quest your friend is following.
+- If the host's server stops and comes back, everyone carries on without restarting the game.
+- When your friend's game freezes for a few seconds, the monsters you share stay as they are for up to half a minute
+  instead of coming loose in your world.
+
+Parties, trading and Gwent
+
+- Two players who joined each other at the same moment ended up with no host. Now everyone ends up in one party.
+- With more than four members, every one of them has a ping, and their monsters no longer run behind.
+- A late packet can no longer settle a trade twice. Your crowns are set aside when you say yes, and either become the
+  item or come back. An offer nobody has answered is taken back when you trade with somebody else.
+- Gwent challenges are no longer refused after loading a save or changing region, and a bet you cannot pay is refused.
+  (Duels still need the board each player builds; it is not in this package.)
+- A monster whose body rolls down a hill keeps its loot for both of you.
+
+Hosting and joining
+
+- The host and join windows ask everybody for a name of their own. Two players called "Player" kept throwing each
+  other out; whoever picks a name that is already playing is told so now.
+- Closing the host window with its X tells your friends at once.
+- Joining no longer gets stuck on a friend who is playing another game that uses the same Steam test id.
+- Whitelisting an address twice no longer stops the server's console from answering.
+
+Known limits
+
+- If your friend quits the game while a temporary quest state is set, that state can stay in yours.
+- If your games run in different languages, a dialogue choice still goes by its place in the list.
+- A shared monster's body often holds a second set of items in a member's game: what the leader's monster dropped, and
+  what the member's own copy of it dropped as well. 0.7.1 does this too.
+
+Tested with two automated players on one PC: all 66 co-op scenarios, and 34 Gwent runs with the board installed.
+Parties of more than two were tested with stand-in members, and the changes to hosting and joining with a stand-in for
+Steam. Two people on two PCs have not played this version yet.
+
 ## [0.7.1] - 2026-11-29 - your friend's horse keeps riding while their game loads
 
 - Your friend's horse no longer freezes when their game is loading. A game on a loading screen - or hitching,
