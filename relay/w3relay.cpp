@@ -281,10 +281,28 @@ namespace
 	// session requests from players the lobby member list doesn't show yet (it syncs a little later)
 	std::map<uint64_t, ULONGLONG> g_pendingSessions;
 
-	BOOL WINAPI OnConsoleCtrl(DWORD)
+	// lobbies the friend search passes over until then: another game's, one that would not let us in, one just tried
+	std::map<uint64_t, ULONGLONG> g_skipLobbies;
+	HANDLE g_finished = nullptr;   // set once the goodbyes are said
+
+	BOOL WINAPI OnConsoleCtrl(DWORD event)
 	{
 		g_quit = true;
+		// the window was closed: Windows ends this process as soon as this returns (or after 5 s)
+		if (event == CTRL_CLOSE_EVENT && g_finished)
+			WaitForSingleObject(g_finished, 4500);
 		return TRUE;
+	}
+
+	void SkipLobby(uint64_t lobby, ULONGLONG ms)
+	{
+		g_skipLobbies[lobby] = GetTickCount64() + ms;
+	}
+
+	bool IsSkipped(uint64_t lobby)
+	{
+		const auto it = g_skipLobbies.find(lobby);
+		return it != g_skipLobbies.end() && GetTickCount64() < it->second;
 	}
 
 	bool IsLobbyMember(uint64_t steamId)
@@ -357,16 +375,22 @@ namespace
 			if (enter->response != 1)
 			{
 				printf("Could not join lobby %llu (response %u).\n", static_cast<unsigned long long>(enter->lobby), enter->response);
+				SkipLobby(enter->lobby, 15000);
 				g_pendingJoin = 0;
 				break;
 			}
 			if (g_host != 0)
+			{
+				if (enter->lobby != g_lobby)
+					S.LeaveLobby(S.matchmaking, enter->lobby);   // an answer that came after another lobby's
 				break;
+			}
 			const char *tag = S.GetLobbyData(S.matchmaking, enter->lobby, kLobbyKey);
 			if (!tag || strcmp(tag, "1") != 0)
 			{
 				printf("That lobby is not a Witcher 3 co-op game; leaving it.\n");
 				S.LeaveLobby(S.matchmaking, enter->lobby);
+				SkipLobby(enter->lobby, 60000);
 				g_pendingJoin = 0;
 				break;
 			}
@@ -582,6 +606,8 @@ namespace
 
 		for (auto &entry : g_peers)
 			SendControl(entry.first, "bye");
+		if (!g_peers.empty())
+			Sleep(300);   // Steam sends in the background, and a server that ended with the window leaves no other wait
 		if (server)
 		{
 			GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, GetProcessId(server));
@@ -600,9 +626,11 @@ namespace
 		{
 			const uint64_t friendId = S.GetFriendByIndex(S.friends, i, 4);
 			FriendGameInfo info{};
-			if (S.GetFriendGamePlayed(S.friends, friendId, &info) && (info.gameId & 0xFFFFFF) == kAppId && info.lobby)
+			if (S.GetFriendGamePlayed(S.friends, friendId, &info) && (info.gameId & 0xFFFFFF) == kAppId && info.lobby && !IsSkipped(info.lobby))
 			{
-				printf("Found %s hosting.\n", S.GetFriendName(S.friends, friendId));
+				// Spacewar is every Steam developer's test app, so this may be a friend's other game
+				printf("Trying %s's lobby.\n", S.GetFriendName(S.friends, friendId));
+				SkipLobby(info.lobby, 10000);   // no answer: the next friend's turn
 				return info.lobby;
 			}
 		}
@@ -775,6 +803,7 @@ int wmain(int argc, wchar_t **argv)
 
 	WSADATA wsa{};
 	WSAStartup(MAKEWORD(2, 2), &wsa);
+	g_finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 	SetConsoleCtrlHandler(OnConsoleCtrl, TRUE);
 
 	if (!LoadSteam(gameDir) || !InitSteam())
@@ -804,6 +833,7 @@ int wmain(int argc, wchar_t **argv)
 		S.LeaveLobby(S.matchmaking, g_lobby);
 	S.ClearRichPresence(S.friends);
 	S.Shutdown();
+	SetEvent(g_finished);
 	WSACleanup();
 	return rc;
 }

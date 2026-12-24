@@ -75,7 +75,7 @@ function W3T_TalkChoicesStr(client : r_MultiplayerClient) : string
     choices = client.getDialogChoices();
     for(i = 0; i < choices.Size(); i += 1)
     {
-        text += " [" + i + "] " + choices[i].description;
+        text += " [" + i + "] " + choices[i].description + " <" + client.choiceMark(choices[i].description) + ">";
         if(choices[i].disabled)
         {
             text += " (disabled)";
@@ -123,6 +123,56 @@ function W3T_TalkPick(index : int)
     W3T_DialogModule().OnDialogOptionAccepted(index);
 }
 
+// talk_probe with W3T_TALK_SCENE="path|input;path|input": plays each scene for up to 15 s and logs, step by step, what
+// the game says about it (scenarioStep: the scene, scenarioTime: when it was started, scenarioFlag: it has begun)
+function W3T_SceneProbe(bot : W3T_Bot, coop : r_CoopEnemies) : bool
+{
+    var scenes, one : array<string>;
+    var scene : CStoryScene;
+    var now : float;
+
+    now = bot.ElapsedS();
+    if(now < 8.0)
+    {
+        return false;
+    }
+    scenes = W3T_Split(W3T_GetEnv("W3T_TALK_SCENE"), ";");
+    if(bot.scenarioStep >= scenes.Size())
+    {
+        return true;
+    }
+    if(bot.scenarioTime == 0)
+    {
+        one = W3T_Split(scenes[bot.scenarioStep], "|");
+        scene = (CStoryScene)LoadResource(one[0], true);
+        W3T_Log("SCENE plays " + scenes[bot.scenarioStep] + " loaded=" + (bool)scene + " cinematics=" + coop.cinematicsSeen);
+        bot.scenarioTime = now;
+        bot.scenarioFlag = false;
+        if(scene)
+        {
+            theGame.GetStorySceneSystem().PlayScene(scene, one[1]);
+        }
+        return false;
+    }
+    W3T_Log("SCENE at " + FloatToStringPrec(now - bot.scenarioTime, 1) + " s: scene=" + coop.SceneNow() + " playing="
+        + theGame.IsDialogOrCutscenePlaying() + " nonGameplay=" + theGame.IsCurrentlyPlayingNonGameplayScene()
+        + " inCutscene=" + thePlayer.IsInNonGameplayCutscene() + " cinematics=" + coop.cinematicsSeen + " film=" + coop.InCinematicHere());
+    if(coop.SceneNow() != "")
+    {
+        bot.scenarioFlag = true;
+        if(now - bot.scenarioTime > 15.0)
+        {
+            theGame.GetStorySceneSystem().SendSignal(SSST_Skip, 1);
+        }
+    }
+    if((coop.SceneNow() == "" && (bot.scenarioFlag || now - bot.scenarioTime > 6.0)) || now - bot.scenarioTime > 40.0)
+    {
+        bot.scenarioStep += 1;
+        bot.scenarioTime = 0;
+    }
+    return false;
+}
+
 function W3T_TalkProbe(bot : W3T_Bot, client : r_MultiplayerClient) : bool
 {
     var coop : r_CoopEnemies;
@@ -134,6 +184,10 @@ function W3T_TalkProbe(bot : W3T_Bot, client : r_MultiplayerClient) : bool
     var now : float;
 
     coop = client.getCoopEnemies();
+    if(W3T_GetEnv("W3T_TALK_SCENE") != "")
+    {
+        return W3T_SceneProbe(bot, coop);
+    }
     now = bot.ElapsedS();
     if(bot.scenarioCount == 3)
     {
@@ -191,7 +245,7 @@ function W3T_TalkProbe(bot : W3T_Bot, client : r_MultiplayerClient) : bool
     {
         bot.scenarioActAt = now;
         W3T_Log("TALK scene=" + coop.SceneNow() + " playing=" + theGame.IsDialogOrCutscenePlaying()
-            + " nonGameplay=" + theGame.IsCurrentlyPlayingNonGameplayScene() + " choicesActive="
+            + " nonGameplay=" + theGame.IsCurrentlyPlayingNonGameplayScene() + " cinematics=" + coop.cinematicsSeen + " choicesActive="
             + client.hasActiveDialogChoices() + " money=" + thePlayer.GetMoney() + " xp="
             + GetWitcherPlayer().levelManager.GetPointsTotal(EExperiencePoint));
     }
@@ -233,4 +287,15 @@ function W3T_TalkProbe(bot : W3T_Bot, client : r_MultiplayerClient) : bool
         return true;
     }
     return false;
+}
+
+// said from the hook itself: the bot's loop stands still while a video plays
+@wrapMethod(r_CoopEnemies)
+function OnCinematic(on : bool)
+{
+    if(W3T_Active() && W3T_CurrentScenario() == "talk_probe")
+    {
+        W3T_Log("SCENE turns into a film: " + on);
+    }
+    wrappedMethod(on);
 }

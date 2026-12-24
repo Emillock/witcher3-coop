@@ -215,6 +215,7 @@ function W3T_ReloadLeader(bot : W3T_Bot, coop : r_CoopEnemies, players : array<r
     else if(bot.scenarioCount == 3 && alive)
     {
         W3T_Log("RELOAD leader: the member is back");
+        FactsAdd("w3t_reload_fact", 2);   // a quest's mark that its save knows nothing of
         bot.scenarioTime = bot.ElapsedS();
         bot.scenarioCount = 4;
     }
@@ -246,6 +247,11 @@ function W3T_ReloadLeader(bot : W3T_Bot, coop : r_CoopEnemies, players : array<r
         if(coop.JournalRecorded(bot.scenarioName))
         {
             W3T_FailNow("the leader still sends " + NameToString(bot.scenarioName) + ", which its save has not reached");
+            return false;
+        }
+        if(FactsQuerySum("w3t_reload_fact") != 0)
+        {
+            W3T_FailNow("the save the leader woke in has the fact, so this measures nothing");
             return false;
         }
         W3T_Log("RELOAD leader sends nothing of the game it abandoned");
@@ -316,10 +322,41 @@ function W3T_ReloadMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_
             W3T_FailNow("the leader's objective did not come back after the reload");
             return false;
         }
+        // a player's record starts empty after a load; without its Gwent version every challenge is refused
+        if(!client.gwentProtocolMatches(players[0]))
+        {
+            W3T_FailNow("the leader's Gwent version is unknown 12 s after the reload");
+            return false;
+        }
         W3T_Log("RELOAD member has its leader's reward and objective again");
         bot.scenarioCount = 5;
     }
-    return bot.scenarioCount == 5;
+    else if(bot.scenarioCount == 5 && FactsQuerySum("w3t_reload_fact") == 2)
+    {
+        W3T_Log("RELOAD member has the leader's fact");
+        bot.scenarioCount = 6;
+    }
+    else if(bot.scenarioCount == 6 && players.Size() > 0 && !players[0].isAlive)
+    {
+        bot.scenarioCount = 7;
+    }
+    else if(bot.scenarioCount == 7 && players.Size() > 0 && players[0].isAlive)
+    {
+        W3T_Log("RELOAD member: the leader is back");
+        bot.scenarioTime = bot.ElapsedS();
+        bot.scenarioCount = 8;
+    }
+    else if(bot.scenarioCount == 8 && t >= 15)
+    {
+        if(FactsQuerySum("w3t_reload_fact") != 0)
+        {
+            W3T_FailNow("the leader's fact is still here (" + FactsQuerySum("w3t_reload_fact") + ") though its reload took it back");
+            return false;
+        }
+        W3T_Log("RELOAD member let the leader's fact go");
+        bot.scenarioCount = 9;
+    }
+    return bot.scenarioCount == 9;
 }
 
 // server_restart, both: once in a party, the harness stops the server for 10 s (run_test.py waits for the leader's

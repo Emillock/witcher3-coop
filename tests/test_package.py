@@ -45,3 +45,18 @@ def test_package_filter_by_name_and_place():
     assert build_package.skip_mod_file("gwintGameMenu.ws", os.path.join(scripts, "gwintGameMenu.ws"), src)
     assert build_package.skip_mod_file("blob0.bundle", os.path.join(src, "content", "blob0.bundle"), src)
     assert build_package.skip_mod_file("INSTALL.txt", os.path.join(src, "INSTALL.txt"), src)
+
+
+def test_a_build_older_than_its_source_is_named(tmp_path):
+    source = tmp_path / "src"
+    (source / "build").mkdir(parents=True)
+    built, code, output = tmp_path / "server.jar", source / "Server.java", source / "build" / "Made.java"
+    for path in (built, code, output):
+        path.write_text("x")
+    os.utime(code, (1000, 1000))
+    os.utime(built, (2000, 2000))
+    os.utime(output, (3000, 3000))   # what a build leaves behind is not a source
+    assert build_package.older_than(str(built), str(source)) is None
+    os.utime(code, (2500, 2500))
+    assert build_package.older_than(str(built), str(source)) == str(code)
+    assert build_package.older_than(str(tmp_path / "missing.jar"), str(source))

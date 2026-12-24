@@ -49,6 +49,21 @@ def source_zip(repo, out_zip, *paths):
                 z.write(path, rel)
 
 
+def older_than(built, *sources):
+    """The first source file changed after `built` was, or None. Nothing here builds the server, client or relay, and a
+    package once nearly shipped the old server."""
+    if not os.path.exists(built):
+        return "(it was never built)"
+    for source in sources:
+        files = [source] if os.path.isfile(source) else [
+            os.path.join(dp, f) for dp, dns, fns in os.walk(source) for f in fns
+            if f.endswith((".java", ".cpp", ".h", ".MF")) and not {"build", "x64"} & set(os.path.relpath(dp, source).split(os.sep))]
+        for path in sorted(files):
+            if os.path.getmtime(path) > os.path.getmtime(built):
+                return path
+    return None
+
+
 def script_version():
     """The version the mod's scripts tell other players (CoopVersion() in coopEnemies.ws)."""
     path = os.path.join(WO, "witcher", "mods", "modWitcherOnline", "content", "scripts", "local", "coopEnemies.ws")
@@ -62,6 +77,16 @@ def main():
     told = script_version()
     if told != version:
         sys.exit(f"the scripts say version {told} (CoopVersion in coopEnemies.ws); set it to {version} first")
+    relay_src = os.path.join(TOOLS, "relay")
+    for built, *sources in (
+            (os.path.join(WO, "server", "build", "WitcherServer.jar"), os.path.join(WO, "server", "src")),
+            (os.path.join(WO, "client", "build", "Release", "WitcherOnlineClient.asi"), os.path.join(WO, "client")),
+            (os.path.join(BRIDGE, "build", "Release", "WitcherNativeBridge.asi"), os.path.join(BRIDGE, "src"), os.path.join(BRIDGE, "include")),
+            (os.path.join(relay_src, "build", "w3relay.exe"), os.path.join(relay_src, "w3relay.cpp"),
+             *(os.path.join(relay_src, f) for f in os.listdir(relay_src) if f.endswith(".h")))):
+        newer = older_than(built, *sources)
+        if newer:
+            sys.exit(f"{built} is older than its source {newer}: build it first (docs/building.md)")
     out = os.path.join(WORK, "dist", f"W3Coop-{version}")
     if os.path.exists(out):
         shutil.rmtree(out)

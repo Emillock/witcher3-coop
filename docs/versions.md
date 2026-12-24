@@ -47,6 +47,32 @@ you alone until you restarted the game. And two players can no longer share a na
 windows ask for one instead of suggesting "Player" to everybody, and whoever picks a name that is already playing
 is told so.
 
+Trading is safe on a bad connection. A late packet could settle a trade twice, and somebody could be paid for an item
+they no longer had. Your crowns are now set aside when you say yes and either become the item or come back to you. An
+offer nobody has answered is taken back when you choose somebody else to trade with; it used to land on them.
+
+Your friend's choice in a conversation is found by its words, not by its place in the list. If one of you has unlocked a
+line the other has not, you still get the right one, and a question that only looks alike is left for you to answer.
+(If your games run in different languages, the place in the list is still all there is to go by.)
+
+You are no longer asked to wait for a cutscene when your friend is only talking to a shopkeeper. You are asked when a
+conversation turns into a cutscene, and also for your leader's cutscenes when your own game is not showing them to you.
+And after your leader restarts their game, the first cutscene is no longer skipped on your side.
+
+Parties sort themselves out. Two players who joined each other at the same moment ended up with no host at all, and a
+host who joined somebody else left their own party behind; now everyone ends up in one party. With more than four
+members, the last ones never had a ping to show, and their monsters ran behind.
+
+Gwent challenges work again after loading a save or changing region: your friend's game version was forgotten, and every
+challenge was turned down as if they had another one. A bet you cannot pay is refused.
+
+A monster whose body rolls down a hill keeps its loot for both of you, and a quest state your friend's loaded save does
+not have goes away in your game as well.
+
+For the host: closing the window with its X now tells your friends at once, "Join" is no longer stuck on a friend who is
+playing another game that uses the same Steam test id, and whitelisting somebody twice no longer stops the server's
+console from answering.
+
 ## New in v0.7.1
 
 Your friend's horse keeps riding while their game loads. A game on a loading screen - or hitching, which a

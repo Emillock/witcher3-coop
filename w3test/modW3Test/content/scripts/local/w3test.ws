@@ -223,6 +223,7 @@ function OnConfigUI()
         {
             W3T_Log("MENU trade price -> 10 crowns");
             theGame.r_getMultiplayerClient().setTradeAmount(10);
+            theGame.w3t_bot.TradeOffered();
             CloseMenu();
         }
         // while filming, a menu that opens by itself (the pause menu, the map) stops the bot's loop with the
@@ -309,15 +310,25 @@ function ShowProgressDialog( messageId : int, title : string, message : string, 
     }
 }
 
+@wrapMethod(CR4HudModuleDialog)
+function OnDialogOptionAccepted(index : int)
+{
+    if(W3T_Active() && theGame.w3t_bot)
+    {
+        theGame.w3t_bot.ChoiceAccepted(index);
+    }
+    return wrappedMethod(index);
+}
+
 // Witcher Online's trade popups (trade): the seller picks the Dwarven spirit, the buyer accepts the offer; and its
-// Gwent challenge popup (gwent_duel): the challenged bot accepts
+// Gwent challenge popup (gwent_duel, gwent_bet): the challenged bot accepts
 @wrapMethod(CR4ItemSelectionPopup)
 function OnConfigUI()
 {
     var ids : array<SItemUniqueId>;
 
     wrappedMethod();
-    if(W3T_Active() && W3T_CurrentScenario() == "gwent_duel" && m_DataObject.wo_isReceivingGwent)
+    if(W3T_Active() && (W3T_CurrentScenario() == "gwent_duel" || W3T_CurrentScenario() == "gwent_bet") && m_DataObject.wo_isReceivingGwent)
     {
         // accepted on the scenario's next step: Witcher Online marks the request as shown only after this popup opened,
         // and acceptGwentRequest does nothing before that. Its OnCallSelectItem accepts whatever item is picked.
@@ -344,6 +355,7 @@ function OnConfigUI()
         W3T_Log("MENU trade: offered " + ids.Size() + " Dwarven spirit for " + m_DataObject.wo_crownsAmount + " crowns -> accept");
         if(ids.Size() > 0)
         {
+            theGame.w3t_bot.TradeAnswered();
             OnCallSelectItem(ids[0]);
         }
     }
@@ -531,6 +543,30 @@ statemachine class W3T_Bot
         W3T_Log("STRINGS woText morphs=[" + WO_Text(2111114097) + "] emotes=[" + WO_Text(2111114099)
             + "] waitingFor=[" + WO_Text(2111114102) + "]");
         GotoState('W3T_Running');
+    }
+
+    // trade: this bot has named its price. The second trade's item is gone before the other player has answered.
+    public function TradeOffered()
+    {
+        if(scenarioPhase == 1)
+        {
+            thePlayer.inv.RemoveItemByName('Dwarven spirit', thePlayer.inv.GetItemQuantityByName('Dwarven spirit'));
+            W3T_Log("MENU trade: its spirits are gone again");
+        }
+    }
+
+    public var acceptedChoice : int;     // dialog_sync: the last dialogue choice this game took, whoever picked it
+    default acceptedChoice = -1;
+
+    public function ChoiceAccepted(index : int)
+    {
+        acceptedChoice = index;
+    }
+
+    // trade: this bot has said yes to one more offer
+    public function TradeAnswered()
+    {
+        scenarioStep += 1;
     }
 
     // after a save was loaded (member_death) its loop may have gone with the old world: it runs on, scenario state kept

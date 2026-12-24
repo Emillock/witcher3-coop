@@ -38,8 +38,10 @@ if [ -n "$refused" ]; then
   exit 1
 fi
 if [ -f "$f" ]; then
-  echo "errors: $(grep -c '^Error' "$f")  warnings: $(grep -c '^Warning' "$f")"
+  errors=$(grep -c '^Error' "$f")
+  echo "errors: $errors  warnings: $(grep -c '^Warning' "$f")"
   grep "^Error" "$f" | sed -E 's/\(([0-9]+)\)/:\1/' | head -${SHOW:-60}
+  [ "$errors" -eq 0 ] || exit 1
 elif echo "$run_out" | grep -q "exited rc="; then
   echo "no compile errors"
 else

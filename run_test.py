@@ -33,9 +33,9 @@ GAME_ARGS = os.environ.get("W3T_GAME_ARGS", "-windowed -width 640 -height 360 -d
 # scenarios where the leader waits for the member to load and join before acting
 LONG_SCENARIOS = ("shared_enemy", "enemy_attacks", "handoff", "reactions", "twin_match", "quest_sync", "dialog_sync",
                   "facts_sync", "party_rejoin", "save_reload", "server_restart", "quest_reward", "quest_far", "quest_side", "quest_graph", "scene_safe", "puppet_follow", "puppet_walk", "puppet_glide", "enemy_moves", "enemy_summons", "enemy_spells", "real_encounter",
-                  "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "showcase", "attack_view", "member_death", "leader_death", "enemy_crowd", "enemy_sounds", "trade", "encounter_mismatch", "player_effects", "mounted_fight", "party_hud", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "player_menu", "clock_sync", "sign_anim", "sign_cast", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "rider_sync", "ride_stall", "gwent_vanilla", "gwent_selftest", "gwent_duel")
+                  "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "showcase", "attack_view", "member_death", "leader_death", "enemy_crowd", "enemy_sounds", "trade", "encounter_mismatch", "player_effects", "mounted_fight", "party_hud", "party_rules", "gwent_bet", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "player_menu", "clock_sync", "sign_anim", "sign_cast", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "rider_sync", "ride_stall", "gwent_vanilla", "gwent_selftest", "gwent_duel")
 # scenarios whose bots have to act oftener than once a second: their default W3T_TICK (an explicit one wins)
-SCENARIO_TICK = {"ride_stall": "0.25"}
+SCENARIO_TICK = {"ride_stall": "0.25", "party_rules": "0.05"}   # (party_rules: both act in the same instant)
 # scenarios for one game (no co-op): their default --bots
 SINGLE_BOT_SCENARIOS = ("gwent_vanilla", "gwent_selftest", "quest_probe", "talk_probe")
 
@@ -559,6 +559,64 @@ class Stranger(threading.Thread):
                 time.sleep(0.2 if heard else 0.001)
 
 
+class FakeParty(threading.Thread):
+    """party_rules: five members of BotA's party and, once BotA has answered a ping of each, Lone, who is in none.
+
+    They are BotA's own packets under other names: the server repeats everything to everyone who has written to it."""
+
+    MEMBERS = [f"Fake{n}" for n in range(1, 6)]
+
+    def __init__(self, port: int, head: str):
+        super().__init__(daemon=True)
+        self.port, self.head, self.done = port, head, threading.Event()
+        self.answered: set[str] = set()
+
+    def run(self) -> None:
+        socks = {}
+        try:
+            for name in [*self.MEMBERS, "Lone"]:
+                socks[name] = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                socks[name].setblocking(False)
+            self.play(socks)
+        finally:
+            for s in socks.values():
+                s.close()
+
+    def play(self, socks: dict) -> None:
+        """Ten times a second: what each fake says, then what the server had to say to the first of them."""
+        templates: dict[str, list[str]] = {}
+        sequence = 0
+        to = ("127.0.0.1", self.port)
+        while not self.done.wait(0.1):
+            sequence += 1
+            for name in self.MEMBERS + (["Lone"] if self.answered >= set(self.MEMBERS) else []):
+                socks[name].sendto(f"COOP\t{name}\tpg\t1\t{sequence * 100}".encode(), to)
+                for opcode, fields in templates.items():
+                    fields = list(fields)
+                    if opcode == "UPDATE4":
+                        fields[:2] = ["false", "none"] if name == "Lone" else ["true", self.head]
+                    else:
+                        fields[0] = fields[1] = str(sequence)
+                    socks[name].sendto("\t".join([opcode, name, *fields]).encode(), to)
+            for name, s in socks.items():
+                while True:
+                    try:
+                        parts = s.recv(65536).decode("utf-8", "replace").split("\t")
+                    except OSError:
+                        break
+                    if name != self.MEMBERS[0] or len(parts) < 5 or parts[2] != self.head:
+                        continue
+                    if parts[0] in ("UPDATE1A", "UPDATE1B", "UPDATE4"):
+                        templates[parts[0]] = parts[3:]
+                    elif parts[0] == "COOP" and parts[3] == "pr":
+                        self.answered |= set(parts[6::2]) & set(self.MEMBERS)
+
+
+def kill_tree(process: subprocess.Popen) -> None:
+    """Ends a process and what it started: `java` can be a launcher whose child is the real server."""
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+
+
 def restart_server(server: subprocess.Popen, start_server, port: int) -> tuple[subprocess.Popen, Stranger]:
     """Takes the server away for 10 s, then starts it again with a Stranger on the first bot's player id."""
     server.stdin.write(b"stop\n")
@@ -594,7 +652,7 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
         return subprocess.Popen(["java", "-jar", SERVER_JAR, str(a.port)], cwd=os.path.dirname(SERVER_JAR),
                                 stdin=subprocess.PIPE, stdout=server_log, stderr=subprocess.STDOUT, env=server_env)
 
-    server, stranger = start_server(), None
+    server, stranger, fakes = start_server(), None, None
     time.sleep(2)
     if server.poll() is not None:
         server_log.close()
@@ -683,6 +741,9 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
             if a.record > 0 and len(procs) == a.bots and not recorder:
                 recorder = threading.Thread(target=record, args=(run_dir, procs, a, shots_stop))
                 recorder.start()
+            if a.scenario == "party_rules" and not fakes and "RULES one host" in read_log(run_dir, 0):
+                fakes = FakeParty(a.port, bot_name(0))
+                fakes.start()
             if not stranger and RESTART_MARK in read_log(run_dir, 0):
                 print(f"[{time.time() - t0:6.1f}s] stopping the server for 10 s", flush=True)
                 server, stranger = restart_server(server, start_server, a.port)
@@ -823,6 +884,9 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
                 watch.remove(p.pid)
         if stranger:
             stranger.done.set()
+        if fakes:
+            fakes.done.set()
+            print(f"party_rules: {bot_name(0)} answered the pings of {', '.join(sorted(fakes.answered)) or 'nobody'}", flush=True)
         try:
             server.stdin.write(b"stop\n")
             server.stdin.flush()
@@ -832,7 +896,7 @@ def launch(a: argparse.Namespace, game_args: list[str], run_dir: str, session: l
             r.send_signal(subprocess.signal.CTRL_BREAK_EVENT)
         time.sleep(1)
         if server.poll() is None:
-            server.kill()
+            kill_tree(server)
         server_log.close()
         for r in relays:
             if r.poll() is None:

@@ -859,6 +859,20 @@ function W3T_ScenarioCheck(bot : W3T_Bot) : bool
         return W3T_TradeBuyer(bot, client, players[0]);
     }
 
+    if(scenario == "party_rules")
+    {
+        return W3T_PartyRules(bot, client, client.getCoopEnemies());
+    }
+
+    if(scenario == "gwent_bet")
+    {
+        if(players.Size() < 1)
+        {
+            return false;
+        }
+        return W3T_GwentBet(bot, client, players[0]);
+    }
+
     if(scenario == "gwent_duel")
     {
         if(players.Size() < 1)
@@ -4236,6 +4250,31 @@ function W3T_SceneFollowLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
         {
             return false;   // wait for a settled save and for the member to be in the party
         }
+        // first a scene the member cannot follow, then the leader is a game started anew: its next scene is its first
+        // again, and the member must not take it for the one it has dealt with
+        if(!bot.scenarioFlag)
+        {
+            bot.scenarioFlag = true;
+            bot.scenarioTime = bot.ElapsedS();
+            coop.NewRunForTest();
+            coop.SetSceneForTest("w3t\\earlier_scene.w2scene");
+            return false;
+        }
+        if(bot.ElapsedS() - bot.scenarioTime < 6.0)
+        {
+            return false;
+        }
+        if(!bot.scenarioFlag2)
+        {
+            bot.scenarioFlag2 = true;
+            coop.SetSceneForTest("");
+            coop.NewRunForTest();
+            return false;
+        }
+        if(bot.ElapsedS() - bot.scenarioTime < 9.0)
+        {
+            return false;
+        }
         bot.scenarioCount = 1;
         bot.scenarioTime = bot.ElapsedS();
         bot.scenarioText = W3T_FirstGhostName();
@@ -4254,7 +4293,7 @@ function W3T_SceneFollowLeader(bot : W3T_Bot, coop : r_CoopEnemies) : bool
     {
         bot.scenarioActAt = bot.ElapsedS();
         W3T_Log("FOLLOW leader role=" + coop.GetRole() + " scene=" + coop.SceneNow()
-            + " memberInScene=" + coop.PlayerInScene(bot.scenarioText));
+            + " memberInScene=" + coop.PlayerInScene(bot.scenarioText) + " cinematics=" + coop.cinematicsSeen);
     }
     if(bot.ElapsedS() - bot.scenarioTime > 8.0 && coop.SceneNow() == "" && bot.scenarioPhase == 0)
     {
@@ -4294,7 +4333,7 @@ function W3T_SceneFollowMember(bot : W3T_Bot, client : r_MultiplayerClient, coop
     {
         bot.scenarioActAt = bot.ElapsedS();
         W3T_Log("FOLLOW member role=" + coop.GetRole() + " lines=" + coop.sceneLines
-            + " leaderInScene=" + leader.inScene + " cutscene=" + leader.inCutscene
+            + " leaderInScene=" + leader.inScene + " cutscene=" + leader.inCutscene + " film=" + leader.inCinematic
             + " heard=" + coop.LeaderSceneSeen() + " tries=" + coop.sceneFollowTries
             + " input=" + coop.lastFollowInput + " follows=" + coop.sceneFollows
             + " scene=" + coop.SceneNow() + " skips=" + coop.followSkips
@@ -4305,6 +4344,16 @@ function W3T_SceneFollowMember(bot : W3T_Bot, client : r_MultiplayerClient, coop
         bot.scenarioPhase = 1;
         bot.scenarioTime = bot.ElapsedS();
         W3T_Log("FOLLOW member is watching the leader's cutscene after " + coop.sceneFollowTries + " try(s)");
+    }
+    if(bot.scenarioPhase == 0 && StrFindFirst(coop.LeaderSceneSeen(), "movie_player") < 0)
+    {
+        bot.scenarioTime = bot.ElapsedS();
+    }
+    if(bot.scenarioPhase == 0 && bot.ElapsedS() - bot.scenarioTime > 40.0)
+    {
+        W3T_Log("FAIL heard of the leader's cutscene for 40 s and did not get into it (" + coop.sceneFollowTries + " tries)");
+        W3T_Quit(2);
+        return false;
     }
     // the leader says its scene is over a moment later: the member must not sit in a cutscene of its own
     if(bot.scenarioPhase == 1 && bot.ElapsedS() - bot.scenarioTime > 25.0 && coop.followSkips == 0)
@@ -4845,14 +4894,18 @@ function W3T_LinkPingLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_Remo
         W3T_Log("PING leader role=" + coop.GetRole() + " ghost=" + hasGhost + " toMember="
             + coop.RttMsTo(member.username) + " ms");
     }
+    if(coop.GetRole() == 0)
+    {
+        bot.scenarioTime = bot.ElapsedS();   // counted from the party on: how long a game takes to load varies
+    }
     // the leader measures the trip to its member as well, which is what its party HUD shows
-    if(bot.ElapsedS() > 20 && coop.RttMsTo(member.username) <= 0)
+    if(bot.ElapsedS() - bot.scenarioTime > 10 && coop.RttMsTo(member.username) <= 0)
     {
         W3T_Log("FAIL the leader never measured the trip to " + member.username);
         W3T_Quit(1);
         return false;
     }
-    return bot.ElapsedS() > 22 && coop.RttMsTo(member.username) > 0;
+    return bot.ElapsedS() - bot.scenarioTime > 12 && coop.RttMsTo(member.username) > 0;
 }
 
 // link_ping, member: the copies of the leader's monsters are led by how long the news takes to arrive, so the
@@ -5584,57 +5637,6 @@ function W3T_MountedMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r
     return false;
 }
 
-// trade, leader: gets a Dwarven spirit and offers it to the member for 10 crowns (Witcher Online's trade: the bot answers
-// its popups, see w3test.ws). Passes once the spirit is gone from its inventory and 10 crowns came in (scenarioValue:
-// money before, scenarioVec.X: spirits before).
-function W3T_TradeSeller(bot : W3T_Bot, client : r_MultiplayerClient, buyer : r_RemotePlayer) : bool
-{
-    var spirits, money : int;
-
-    if(!buyer.ghost)
-    {
-        return false;
-    }
-    if(bot.scenarioCount == 0)
-    {
-        thePlayer.inv.AddAnItem('Dwarven spirit', 1);
-        bot.scenarioValue = thePlayer.GetMoney();
-        bot.scenarioVec.X = thePlayer.inv.GetItemQuantityByName('Dwarven spirit');
-        bot.scenarioCount = 1;
-        bot.scenarioTime = bot.ElapsedS();
-        return false;
-    }
-    if(bot.scenarioCount == 1 && bot.ElapsedS() - bot.scenarioTime >= 3)
-    {
-        W3T_Log("TRADE seller offers a Dwarven spirit to " + buyer.username);
-        client.tradeWithPlayer(buyer.ghost);
-        bot.scenarioCount = 2;
-    }
-    spirits = thePlayer.inv.GetItemQuantityByName('Dwarven spirit');
-    money = thePlayer.GetMoney();
-    W3T_Log("TRADE seller step=" + bot.scenarioCount + " spirits=" + spirits + "/" + (int)bot.scenarioVec.X + " money=" + money + "/"
-        + (int)bot.scenarioValue + " flag=" + client.getOutgoingTradeFlag() + " price=" + client.getOutgoingTradePrice());
-    return bot.scenarioCount == 2 && spirits == (int)bot.scenarioVec.X - 1 && money == (int)bot.scenarioValue + 10;
-}
-
-// trade, member: accepts the offer (w3test.ws answers the popup). Passes once it has one more Dwarven spirit and
-// 10 crowns less.
-function W3T_TradeBuyer(bot : W3T_Bot, client : r_MultiplayerClient, seller : r_RemotePlayer) : bool
-{
-    var spirits, money : int;
-
-    if(bot.scenarioCount == 0)
-    {
-        bot.scenarioValue = thePlayer.GetMoney();
-        bot.scenarioVec.X = thePlayer.inv.GetItemQuantityByName('Dwarven spirit');
-        bot.scenarioCount = 1;
-    }
-    spirits = thePlayer.inv.GetItemQuantityByName('Dwarven spirit');
-    money = thePlayer.GetMoney();
-    W3T_Log("TRADE buyer spirits=" + spirits + "/" + (int)bot.scenarioVec.X + " money=" + money + "/" + (int)bot.scenarioValue);
-    return spirits == (int)bot.scenarioVec.X + 1 && money == (int)bot.scenarioValue - 10;
-}
-
 // enemy_crowd, leader: W3T_CROWD (default 40; it shares up to 48) immortal drowners in a ring 6-12 m around the
 // member's character, neutral to this Geralt. Passes 10 s after the last, with all of them shared.
 function W3T_CrowdLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_RemotePlayer) : bool
@@ -6280,7 +6282,10 @@ function W3T_WeaponReport() : string
 function W3T_KillLootLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_RemotePlayer) : bool
 {
     var monster : CNewNPC;
+    var report : string;
 
+    // the body takes six seconds to settle, by when this game has long stopped naming that monster
+    coop.lateBodyForTest = 6.0;
     if(bot.scenarioCount == 0)
     {
         W3T_EnemyAttacksLeader(bot, coop, member);
@@ -6290,6 +6295,7 @@ function W3T_KillLootLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_Remo
     if(monster && monster.IsAlive())
     {
         bot.scenarioVec = monster.GetWorldPosition();
+        bot.scenarioText = W3T_RemainsReport(bot.scenarioVec);   // what lay there before it fell
         // the baseline: the leader killing its own monster, with nobody's hit forwarded
         if(W3T_GetEnv("W3T_LOOT_KILLER") == "leader")
         {
@@ -6315,8 +6321,15 @@ function W3T_KillLootLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_Remo
         + " killer=" + W3T_GetEnv("W3T_LOOT_KILLER"));
     // a drowner's loot is a roll of the dice and can come out empty; with nothing dropped there is nothing to
     // compare, so another one is sent for
-    if(bot.ElapsedS() - bot.scenarioTime > 6 && coop.dropsSent >= 1 && coop.dropItemsSent == 0)
+    if(bot.ElapsedS() - bot.scenarioTime > 9 && coop.dropsSent >= 1 && coop.dropItemsSent == 0)
     {
+        report = W3T_RemainsReport(bot.scenarioVec);
+        if(StrFindFirst(bot.scenarioText, " items=0") >= 0 && StrFindFirst(report, " items=0") < 0 && StrFindFirst(report, "questItems=0") >= 0)
+        {
+            W3T_Log("FAIL the member was told that body is empty, and it holds something: " + report);
+            W3T_Quit(1);
+            return false;
+        }
         W3T_Log("LOOT leader that one dropped nothing; another monster");
         bot.scenarioCount = 0;
         bot.scenarioTime = 0;
@@ -6819,14 +6832,17 @@ function W3T_CutsceneWaitLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_
         return false;
     }
     monster = (CNewNPC)bot.scenarioEntity;
-    if(!monster)
+    if(!monster && bot.scenarioPhase < 3)
     {
         W3T_Log("FAIL the monster is gone");
         W3T_Quit(2);
         return false;
     }
-    W3T_LookAt(monster.GetWorldPosition());
-    target = monster.GetTarget();
+    if(monster)
+    {
+        W3T_LookAt(monster.GetWorldPosition());
+        target = monster.GetTarget();
+    }
     if(target)
     {
         onGhost = target.HasTag('MPEntity');
@@ -6859,6 +6875,32 @@ function W3T_CutsceneWaitLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_
             return false;
         }
     }
+    if(member.inScene && !member.inCinematic && bot.scenarioPhase < 2)
+    {
+        bot.scenarioFlag = true;
+        if(coop.waitsOffered > 0)
+        {
+            W3T_FailNow("asked to wait for a conversation");
+            return false;
+        }
+    }
+    // its own cutscene, once the monster is out of the way
+    if(bot.scenarioPhase == 3)
+    {
+        if(bot.scenarioStep == 0 && bot.ElapsedS() - bot.scenarioTime > 6.0)
+        {
+            bot.scenarioStep = 1;
+            coop.SetSceneForTest("w3t\\leader_scene.w2scene");
+            W3T_Log("CUTSCENE leader is in a cutscene now");
+        }
+        else if(bot.scenarioStep == 1 && bot.ElapsedS() - bot.scenarioTime > 20.0)
+        {
+            bot.scenarioStep = 2;
+            coop.SetSceneForTest("");
+            W3T_Log("CUTSCENE leader left its cutscene");
+        }
+        return bot.scenarioStep == 2;
+    }
     W3T_Log("CUTSCENE leader scenes=" + coop.scenesHeard + " hurtsDropped=" + coop.sceneHurtsDropped
         + " turned=" + coop.sceneTargetsTurned + " hurts=" + coop.hurtsCaptured + "/" + bot.scenarioMark
         + " onGhost=" + onGhost + " memberInScene=" + coop.PlayerInScene(member.username)
@@ -6890,9 +6932,15 @@ function W3T_CutsceneWaitLeader(bot : W3T_Bot, coop : r_CoopEnemies, member : r_
         if(coop.hurtsCaptured > bot.scenarioMark)
         {
             W3T_Log("CUTSCENE leader: hits resumed after the cutscene (" + coop.hurtsCaptured + "), offered="
-                + coop.waitsOffered + " taken=" + coop.waitsTaken);
-            return coop.sceneTargetsTurned >= 1 && coop.waitsOffered >= 1 && coop.waitsTaken >= 1
-                && coop.WaitingForScene() == "";
+                + coop.waitsOffered + " taken=" + coop.waitsTaken + " sawConversation=" + bot.scenarioFlag);
+            if(coop.sceneTargetsTurned >= 1 && coop.waitsOffered >= 1 && coop.waitsTaken >= 1
+                && coop.WaitingForScene() == "" && bot.scenarioFlag)
+            {
+                bot.scenarioPhase = 3;
+                bot.scenarioStep = 0;
+                bot.scenarioTime = bot.ElapsedS();
+                monster.Destroy();
+            }
         }
     }
     return false;
@@ -6914,9 +6962,21 @@ function W3T_CutsceneWaitMember(bot : W3T_Bot, client : r_MultiplayerClient, coo
     }
     if(bot.scenarioPhase == 0)
     {
+        // a conversation first, which nobody has to wait for; then it breaks into a cutscene
+        if(!bot.scenarioFlag)
+        {
+            bot.scenarioFlag = true;
+            bot.scenarioTime = bot.ElapsedS();
+            coop.SetSceneForTest("w3t\\test_scene.w2scene", true);
+            W3T_Log("CUTSCENE member is in a conversation now");
+        }
+        if(bot.ElapsedS() - bot.scenarioTime < 4.0)
+        {
+            return false;
+        }
         bot.scenarioPhase = 1;
         bot.scenarioTime = bot.ElapsedS();
-        coop.SetSceneForTest("w3t\\test_scene.w2scene");
+        coop.OnCinematic(true);
         W3T_Log("CUTSCENE member is in a cutscene now, hits taken=" + coop.hurtsApplied);
         bot.scenarioMark = coop.hurtsApplied;
         return false;
@@ -6943,8 +7003,33 @@ function W3T_CutsceneWaitMember(bot : W3T_Bot, client : r_MultiplayerClient, coo
         }
         return false;
     }
-    W3T_Log("CUTSCENE member back, hurtsApplied=" + coop.hurtsApplied + "/" + bot.scenarioMark);
-    return coop.hurtsApplied > bot.scenarioMark;
+    if(bot.scenarioPhase == 2)
+    {
+        W3T_Log("CUTSCENE member back, hurtsApplied=" + coop.hurtsApplied + "/" + bot.scenarioMark);
+        if(coop.hurtsApplied > bot.scenarioMark)
+        {
+            bot.scenarioPhase = 3;
+        }
+        return false;
+    }
+    // now the leader's turn: this game cannot play that scene, so its player is asked whether to wait
+    W3T_Log("CUTSCENE member: leader film=" + leader.inCinematic + " combat=" + thePlayer.IsInCombat() + " offered=" + coop.waitsOffered
+        + " waitingFor='" + coop.WaitingForScene() + "' following: " + coop.lastFollowFault);
+    if(bot.scenarioPhase == 3 && leader.inCinematic)
+    {
+        bot.scenarioPhase = 4;
+        bot.scenarioTime = bot.ElapsedS();
+    }
+    if(bot.scenarioPhase == 4 && coop.WaitingForScene() == leader.username)
+    {
+        bot.scenarioPhase = 5;
+    }
+    if(bot.scenarioPhase == 4 && bot.ElapsedS() - bot.scenarioTime > 10.0)
+    {
+        W3T_FailNow("the member was not asked to wait for its leader's cutscene");
+        return false;
+    }
+    return bot.scenarioPhase == 5 && !leader.inScene && coop.WaitingForScene() == "";
 }
 
 // enemy_sounds, leader: the drowner of enemy_attacks, with a report of what the engine says is sounding on it
@@ -7893,6 +7978,29 @@ function W3T_DialogModule() : CR4HudModuleDialog
     return (CR4HudModuleDialog)((CR4ScriptedHud)theGame.GetHud()).GetHudModule("DialogModule");
 }
 
+// two choices that look the same to a game that does not compare their words
+function W3T_OtherChoices() : array<SSceneChoice>
+{
+    var choices : array<SSceneChoice>;
+
+    choices = W3T_TestChoices();
+    choices[0].description = "W3T another question";
+    choices[1].description = "W3T another answer";
+    return choices;
+}
+
+// the leader's two choices behind one that only this game has unlocked
+function W3T_LongerChoices() : array<SSceneChoice>
+{
+    var choices : array<SSceneChoice>;
+
+    choices = W3T_TestChoices();
+    choices.PushBack(choices[1]);
+    choices[1] = choices[0];
+    choices[0].description = "W3T only here";
+    return choices;
+}
+
 // two dialogue choices as a scene would offer them
 function W3T_TestChoices() : array<SSceneChoice>
 {
@@ -8034,16 +8142,38 @@ function W3T_DialogMember(bot : W3T_Bot, client : r_MultiplayerClient, coop : r_
     }
     else if(bot.scenarioCount == 1 && bot.ElapsedS() - bot.scenarioTime >= 6)
     {
-        W3T_DialogModule().OnDialogChoicesSet(W3T_TestChoices(), false);
-        W3T_Log("DIALOG member reached the choices 6 s after the leader picked");
+        // someone else's two choices first: the leader's pick is not for these
+        W3T_DialogModule().OnDialogChoicesSet(W3T_OtherChoices(), false);
+        W3T_Log("DIALOG member is asked something else 6 s after the leader picked");
         bot.scenarioTime = bot.ElapsedS();
-        bot.scenarioCount = 2;
+        bot.scenarioCount = 10;
+    }
+    else if(bot.scenarioCount == 10)
+    {
+        if(!client.hasActiveDialogChoices())
+        {
+            W3T_FailNow("the leader's pick answered a question the leader was never asked");
+            return false;
+        }
+        if(bot.ElapsedS() - bot.scenarioTime > 5)
+        {
+            W3T_DialogModule().OnDialogChoicesSet(W3T_LongerChoices(), false);
+            W3T_Log("DIALOG member reached the leader's choices, with one more in front");
+            bot.scenarioTime = bot.ElapsedS();
+            bot.scenarioCount = 2;
+        }
     }
     else if(bot.scenarioCount == 2)
     {
         if(!client.hasActiveDialogChoices())
         {
-            W3T_Log("DIALOG member: the leader's pick was applied " + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 1) + " s later");
+            W3T_Log("DIALOG member: the leader's pick was applied " + FloatToStringPrec(bot.ElapsedS() - bot.scenarioTime, 1) + " s later, as choice "
+                + bot.acceptedChoice);
+            if(bot.acceptedChoice != 2)
+            {
+                W3T_FailNow("the leader picked choice B, this game took choice " + bot.acceptedChoice + " of its three");
+                return false;
+            }
             bot.scenarioCount = 3;
         }
         else if(bot.ElapsedS() - bot.scenarioTime > 8)

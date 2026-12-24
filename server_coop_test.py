@@ -10,6 +10,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import WO  # noqa: E402
+from run_test import kill_tree  # noqa: E402
 
 JAR = os.path.join(WO, "server", "build", "WitcherServer.jar")
 
@@ -106,7 +107,7 @@ def main():
             server.stdin.flush()
             server.wait(5)
         except (OSError, subprocess.TimeoutExpired):
-            server.kill()
+            kill_tree(server)
 
     for f in failures:
         print("FAIL", f)

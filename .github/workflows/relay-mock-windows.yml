@@ -29,3 +29,5 @@ jobs:
         run: python relay/selftest.py
       - name: Exercise two guests, timeout and rejoin
         run: python relay/multi_peer_test.py --check-port-retry
+      - name: Exercise other games' lobbies and a closed host window
+        run: python relay/lobby_test.py

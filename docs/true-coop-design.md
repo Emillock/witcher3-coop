@@ -703,6 +703,8 @@ another world would bypass that world's quest graph. Within a scene:
   - Witcher Online dropped the pick when a follower had not reached the choices yet. It now waits up to 20 s
     for matching choices.
   - Its choice matching never matched choices without a play-go chunk, because "None" was compared with "none".
+  - It compared a choice's looks (icon, disabled, chunk), so any two questions with the same number of plain
+    answers were alike. Since 2026-12-24 the words decide; see "Where two games must agree" below.
 - **Skips:** the leader's line and cutscene skips (`SSST_Skip`) are replayed by members in the same scene
   (same scene path). Members' own skips stay local.
 - **Tracked quest:** the leader's tracked quest and highlighted objective go out with the journal list,
@@ -1253,6 +1255,8 @@ thing about an open dialog stopping the bot's own loop). So waiting holds the ch
 keeps running - `BlockAllActions('W3CoopWait')` - and the hold is let go when their scene ends, when something
 attacks this player (fighting beats waiting), when their game goes quiet for ten seconds, when they leave the
 party, after three minutes, or on death. `cutscene_wait` asks that nobody is left waiting once the scene is over.
+"Something attacks" is a living enemy within 40 m: `GetHostileEnemiesCount()` goes on counting the dead and copies that
+were taken away, and until 2026-12-24 that ended a member's wait 34 ms after it said yes.
 
 ## The leader being behind on a quest (2026-11-07)
 
@@ -1357,7 +1361,7 @@ behaviour tree was taken away so that the leader's world could drive it. The bod
 baseline where the leader killed the same monster itself showed the engine working as usual (`remains=1 items=1`),
 which is what told the two apart.
 
-What it does now: when one of the leader's monsters dies, the leader waits up to four seconds for the engine to
+What it does now: when one of the leader's monsters dies, the leader waits up to twelve seconds for the engine to
 make the body, reads the items off it, and sends the list (`lt epoch netId count {item quantity}`, twelve items at
 most). The member's game holds the list until its copy is dead, puts those items in the copy's inventory and makes
 the same `ThrowAwayLootableItems` call the death task would have, so the copy leaves a body holding **what the
@@ -1506,6 +1510,45 @@ and a party member is within 60 m (`charmedShared` counts those ticks), and a hi
 dropped before it is queued (`charmedHurtsDropped`). The run that proved it: 20 attempted hits dropped in 21 s,
 the copy charmed, the monster still shared, and nothing landing on the member after the charm - which the
 scenario asserts rather than merely logging.
+
+## Where two games must agree (2026-12-24)
+
+Faults found by reading rather than playing, all of one kind: two games each took a step the other did not know
+of. Each has a scenario that fails without the change.
+
+- **Parties.** `joinParty` followed the target into its own party only at the moment of joining. Two players who
+  joined each other within a packet's trip were each the other's member and nobody was host; a host who joined
+  someone left its members behind it. Every member now looks, each tick, at whom its host has joined and goes
+  along (`followPartyHead`); a ring is broken by the lowest server id becoming the host. (`party_rules`)
+- **Trades.** Both sides settled on flags alone and cleared them on timers. A late packet settled a trade twice,
+  a seller without the item was paid all the same, and an offer still open went to the next player chosen. An
+  offer now has a number (field 80 of `wo`). The buyer's yes sets the crowns aside and only the seller's "done"
+  for that number turns them into the item; anything else gives them back. Both sides hold their last word until
+  the other's packets show it was read. Two facts (`wo_trade_aside`, `wo_trade_sold`, never shared) say after a
+  load whether that save has the trade in it. (`trade`, also over a bad link)
+- **Dialogue choices.** Each choice now goes out with the language it is shown in and a number for its text
+  (`WO_TextMark`). In one language the leader's pick is found by its words, at another place in the list if one
+  player has unlocked more, and a different question is never answered. In two languages the old comparison is all
+  there is. (`dialog_sync`)
+- **A cutscene is not a conversation.** `IsCurrentlyPlayingNonGameplayScene` is true for every talk, so a chat
+  with a vendor asked the others to wait for a cutscene. The scene player enters its `Cutscene` state for the
+  real thing, and gets `OnMovieStarted` for a video; both were measured with `talk_probe` (`W3T_TALK_SCENE`).
+  The last field of `hz` is now 0 none, 1 a scene with gameplay, 2 a film, 3 a conversation. Following a scene
+  still goes by 2 and 3. The question is asked when a talk turns into a film too, and members are asked about
+  their leader when their own game is not showing them that scene. (`cutscene_wait`)
+- **Numbers that start over.** A leader who restarts the game counts its scenes from 1 again, and the member took
+  the first for one it had seen: the count now belongs to the leader's run (`epoch`). (`scene_follow`)
+- **A fact the leader's reload takes back.** `WO_FactsBaseline` forgot which facts had been listed, so one that
+  a loaded save did not have was never mentioned again and stayed with the member. The list outlives the load.
+  (`save_reload`)
+- **A record made anew.** After a load or a change of region the scripts make every player's record afresh, but
+  the client passed an unchanged UPDATE3 or UPDATE4 on only once, so the Gwent version stayed unknown and every
+  challenge was refused. It repeats them every 2 s. (`save_reload`)
+- **Loot from a body that settles late.** The leader stops naming a dead monster after about 2 s and gave its
+  body 4 s; the member had let go of the copy by then. The leader waits 12 s and the member remembers its dead
+  copies for a minute. (`kill_loot`, with a body that takes 6 s)
+- **Pings.** The host answered four members at most. (`party_rules`)
+- **A Gwent bet** higher than the challenged player's crowns could be accepted. (`gwent_bet`)
 
 ## Open questions
 

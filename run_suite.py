@@ -23,7 +23,7 @@ NEEDS_BOARD = ("gwent_selftest", "gwent_duel")
 # enemy_moves last in a session: its leader fights the bandit itself, which carries over (combat state)
 SCENARIOS = ["see_each_other", "movement", "version_check", "party_hud", "horse_ride", "rider_sync", "ride_stall", "social", "trade", "player_effects", "shared_enemy", "enemy_attacks", "mounted_fight", "reactions", "twin_match", "encounter_mismatch", "handoff", "quest_sync",
              "dialog_sync", "facts_sync", "party_rejoin", "save_reload", "server_restart", "quest_reward", "quest_far", "quest_side", "puppet_walk", "real_encounter", "enemy_projectiles", "member_combat", "enemy_effects", "sign_visuals", "attack_view",
-             "enemy_spells", "enemy_moves", "enemy_crowd", "enemy_sounds", "member_death", "leader_death", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "player_menu", "clock_sync", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "kill_wound", "link_ping", "axii_puppet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "scene_follow", "scene_safe", "quest_catchup", "quest_graph", "gwent_vanilla", "gwent_selftest"]  # puppet_walk also checks what puppet_follow does
+             "enemy_spells", "enemy_moves", "enemy_crowd", "enemy_sounds", "member_death", "leader_death", "follow_travel", "party_invite", "party_rules", "gwent_bet", "puppet_timeout", "leader_stall", "player_menu", "clock_sync", "cutscene_wait", "npc_match", "quest_behind", "kill_loot", "kill_quiet", "kill_wound", "link_ping", "axii_puppet", "igni_damage", "pause_still", "leader_bolt", "leader_aim", "ride_along", "ride_broken", "scene_follow", "scene_safe", "quest_catchup", "quest_graph", "gwent_vanilla", "gwent_selftest"]  # puppet_walk also checks what puppet_follow does
 # over Steam only the transport differs: these cover connecting, movement, the co-op channel both ways and the snapshot
 STEAM_SCENARIOS = ["movement", "shared_enemy", "member_combat", "sign_visuals"]
 # need fresh games: they change the save's quests and facts, join late on purpose, travel 1 km to a nest, or (attack_view)
@@ -31,7 +31,7 @@ STEAM_SCENARIOS = ["movement", "shared_enemy", "member_combat", "sign_visuals"]
 # reload a save (member_death, leader_death), or (gwent_vanilla, gwent_selftest) run in one game only
 # reload a save (member_death, leader_death)
 FRESH = ["rider_sync", "ride_stall", "mounted_fight", "enemy_spells", "quest_sync", "quest_catchup", "quest_graph", "quest_reward",
-         "quest_far", "quest_side", "scene_follow", "scene_safe", "dialog_sync", "facts_sync", "party_rejoin", "save_reload", "server_restart", "real_encounter", "attack_view", "member_death", "leader_death", "follow_travel", "party_invite", "puppet_timeout", "leader_stall", "clock_sync", "gwent_vanilla", "gwent_selftest"]
+         "quest_far", "quest_side", "scene_follow", "scene_safe", "dialog_sync", "facts_sync", "party_rejoin", "save_reload", "server_restart", "real_encounter", "attack_view", "member_death", "leader_death", "follow_travel", "party_invite", "party_rules", "gwent_bet", "puppet_timeout", "leader_stall", "clock_sync", "gwent_vanilla", "gwent_selftest"]
 
 
 # gwent_duel deck/seed matrix: one two-bot gwent_duel run per entry (label, W3T_* settings), in this order.
@@ -128,12 +128,13 @@ def session_rows(text: str, labels: list[str], prefix: str) -> list[tuple]:
     return rows
 
 
-def run_gwent_matrix(label: str, sessions: bool = True) -> list[tuple]:
+def run_gwent_matrix(label: str, sessions: bool = True, save: str = "") -> list[tuple]:
     """Runs the GWENT_DUEL_MATRIX entries and returns the summary rows (name, PASS|FAIL|ERROR, seconds, why).
     By default as one run_test.py --matrix: the duels share game launches, and a hung duel or a game that ended
     starts fresh games for the next. With sessions=False (--no-session) each entry is its own gwent_duel run with
     its own W3T_* settings and run_test.py's gwent_duel duration and timeout."""
     env = suite_env(dict(os.environ))
+    on_save = ["--save", save] if save else []
     if sessions:
         stamp = time.strftime('%H%M%S')
         matrix = os.path.join(WORK, "runs", f"suite_{label}_gwent_duel_matrix_{stamp}.json")
@@ -142,7 +143,7 @@ def run_gwent_matrix(label: str, sessions: bool = True) -> list[tuple]:
         out = os.path.join(WORK, "runs", f"suite_{label}_gwent_duel_matrix_{stamp}.out")
         t0 = time.time()
         with open(out, "w") as f:
-            subprocess.run([sys.executable, os.path.join(HERE, "run_test.py"), "--matrix", matrix], stdout=f,
+            subprocess.run([sys.executable, os.path.join(HERE, "run_test.py"), "--matrix", matrix, *on_save], stdout=f,
                            stderr=subprocess.STDOUT, env=env)
         text = open(out, encoding="utf-8", errors="replace").read()
         rows = session_rows(text, [name for name, _ in GWENT_DUEL_MATRIX], f"{GWENT_DUEL} ")
@@ -157,8 +158,7 @@ def run_gwent_matrix(label: str, sessions: bool = True) -> list[tuple]:
         entry_env = dict(env, **settings)
         t0 = time.time()
         with open(out, "w") as f:
-            subprocess.run([sys.executable, os.path.join(HERE, "run_test.py"), GWENT_DUEL]
-                           + (["--save", a.save] if a.save else []), stdout=f, stderr=subprocess.STDOUT, env=entry_env)
+            subprocess.run([sys.executable, os.path.join(HERE, "run_test.py"), GWENT_DUEL, *on_save], stdout=f, stderr=subprocess.STDOUT, env=entry_env)
         text = open(out, encoding="utf-8", errors="replace").read()
         m = re.search(r"RESULT: (PASS|FAIL) \((.*)\)", text)
         rows.append((f"{GWENT_DUEL} {name}", m.group(1) if m else "ERROR", int(time.time() - t0), m.group(2) if m else "no result line"))
@@ -204,7 +204,7 @@ def main():
     rows = []
     if GWENT_DUEL in a.scenarios:
         a.scenarios = [s for s in a.scenarios if s != GWENT_DUEL]
-        rows += run_gwent_matrix(label, not a.no_session)
+        rows += run_gwent_matrix(label, not a.no_session, a.save)
     for run in plan(a.scenarios, not a.no_session):
         out = os.path.join(WORK, "runs", f"suite_{label}_{run.split(',')[0]}_{time.strftime('%H%M%S')}.out")
         cmd = [sys.executable, os.path.join(HERE, "run_test.py"), run, "--duration", str(a.duration), "--timeout", "3600" if "," in run else "900", *(("--save", a.save) if a.save else ())]
